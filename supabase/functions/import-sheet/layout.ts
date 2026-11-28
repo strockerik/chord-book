@@ -644,6 +644,67 @@ export function inferKeyFromSections(sections: Array<{ lines?: Array<{ text?: st
   return last || first || "G";
 }
 
+// ---------------------------------------------------------------------------
+// Key label check: with no key stated in the source, the AI sometimes names the first chord as
+// the key (a song in D that opens on G gets "G"). Relabel only when the chords clearly belong to
+// another key AND the song comes home to that key's chord at the end, so songs that really live on
+// a borrowed chord (D–C–G in D) keep their label. Never changes a chord.
+// ---------------------------------------------------------------------------
+const KEY_PITCH: Record<string, number> = {
+  C: 0, "B#": 0, "C#": 1, Db: 1, D: 2, "D#": 3, Eb: 3, E: 4, Fb: 4, F: 5, "E#": 5,
+  "F#": 6, Gb: 6, G: 7, "G#": 8, Ab: 8, A: 9, "A#": 10, Bb: 10, B: 11, Cb: 11
+};
+const MAJOR_KEY_NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+const MINOR_KEY_NAMES = ["Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm"];
+const DIATONIC: Record<number, string> = { 0: "maj", 2: "min", 4: "min", 5: "maj", 7: "maj", 9: "min", 11: "dim" };
+
+function chordShape(chord: string): { pitch: number; kind: string } | null {
+  const m = String(chord || "").trim().match(/^([A-G][#b]?)(.*?)(?:\/[A-G][#b]?)?$/);
+  if (!m || KEY_PITCH[m[1]] === undefined) return null;
+  const q = m[2] || "";
+  const kind = /^(dim|°|ø|m7b5)/.test(q) ? "dim" : /^(m(?!aj)|min|-)/.test(q) ? "min" : "maj";
+  return { pitch: KEY_PITCH[m[1]], kind };
+}
+
+/** A corrected key label, or null to keep the AI's. `sourceStatesKey`: the source names its key. */
+export function correctKeyLabel(
+  sheet: { key?: string; sections?: Array<{ lines?: Array<{ text?: string; tab?: boolean }> }> },
+  sourceStatesKey: boolean
+): string | null {
+  if (sourceStatesKey) return null;
+  const key = String(sheet?.key || "").trim().match(/^([A-G][#b]?)(m?)$/);
+  if (!key || KEY_PITCH[key[1]] === undefined) return null;
+  const aiCenter = key[2] ? (KEY_PITCH[key[1]] + 3) % 12 : KEY_PITCH[key[1]];
+  const shapes: Array<{ pitch: number; kind: string }> = [];
+  for (const sec of sheet.sections || []) {
+    for (const l of sec.lines || []) {
+      if (l.tab || !l.text) continue;
+      for (const c of chordList(l.text)) {
+        const sh = chordShape(c);
+        if (sh) shapes.push(sh);
+      }
+    }
+  }
+  if (shapes.length < 8) return null;
+  const fit = (center: number) =>
+    shapes.filter((sh) => {
+      const want = DIATONIC[((sh.pitch - center) % 12 + 12) % 12];
+      return want === sh.kind || (want === "dim" && sh.kind === "min");
+    }).length / shapes.length;
+  let best = aiCenter;
+  for (let c = 0; c < 12; c++) if (fit(c) > fit(best)) best = c;
+  if (best === aiCenter || fit(best) < 0.9 || fit(aiCenter) > 0.75) return null;
+  const last = shapes[shapes.length - 1];
+  if (last.kind === "maj" && last.pitch === best) return MAJOR_KEY_NAMES[best];
+  if (last.kind === "min" && last.pitch === (best + 9) % 12) return MINOR_KEY_NAMES[(best + 9) % 12];
+  return null;
+}
+
+/** Whether the source names its key ("Key: D", "Key - E", "key of G"). */
+export function sourceStatesKey(text: string): boolean {
+  return /\bkey\s*(?:of\s*)?[:\-–—=]?\s*[A-G][#b]?(?:m|min|minor|maj|major)?\b/i.test(String(text || ""));
+}
+
 export function buildFormString(sections: Array<{ type: string; label?: string | null }>): string {
   const parts: string[] = [];
   let vNum = 0;

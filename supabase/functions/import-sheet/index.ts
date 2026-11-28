@@ -41,7 +41,9 @@ import {
   restoreChangedChoruses,
   applyPlacementNotes,
   collapseWrittenRepeats,
-  sheetToChordPro
+  sheetToChordPro,
+  correctKeyLabel,
+  sourceStatesKey
 } from "./layout.ts";
 import { pageDataForImport, parseUgDirect } from "./ug.ts";
 import { pdfExtract, parsePdfDirect } from "./pdf.ts";
@@ -447,7 +449,7 @@ READ THE MESS:
 - Drop chord shape diagrams, finger charts, copyright and CCLI lines, "submitted by" lines, video links, and buttons like "View Lyrics". A small block of tab or fret numbers that only shows how to finger one chord (often under a chord name at the top) is a chord diagram, not part of the song.
 - Write the title in Title Case, even if the source is all capitals.
 - Artist is the performing artist. A hymn or chart with only writer credits ("Words and Music by...") uses the writers' names: "A & B" or "A, B & C". Only people or bands, never "Traditional" or "American folk tune". Use null when no name is given.
-- key: use the key the source states ("Key - E", "Key: D"). If it states none, use the key the song starts in, even if it changes key later.
+- key: use the key the source states ("Key - E", "Key: D"). If it states none, use the song's home key at the start: the chord its opening section comes home to, which is often not the first chord (a song in D can open on a G chord). If it changes key later, still use the starting key.
 - Section names in the source can be wrong. A chorus comes back with the same words; a section whose words never come back is a verse, even if the source calls it "Chorus" or "Refrain".
 - If the input holds more than one song, transcribe only the first one and list the others in other_songs.
 
@@ -601,7 +603,8 @@ Deno.serve(async (req: Request) => {
         await logAiCall(supabase, "cb_melody", MODEL_MELODY, false, ms, payload?.usage, userId);
         return json({ error: "The AI didn’t send the melody ranges back. Try again in a minute." });
       }
-      const byId = new Map(list.map((x: { id: string; key: string; chords: string[] }) => [x.id, x]));
+      type MelodyRequestSong = { id: string; title: string; artist: string; key: string; chords: string[] };
+      const byId = new Map<string, MelodyRequestSong>(list.map((x: MelodyRequestSong) => [x.id, x] as [string, MelodyRequestSong]));
       const melodies = (Array.isArray(tool?.input?.songs) ? tool.input.songs : [])
         // deno-lint-ignore no-explicit-any
         .map((item: any) => melodyFromAi(item, byId.get(String(item?.id || ""))))
@@ -623,6 +626,8 @@ Deno.serve(async (req: Request) => {
   let withSource = false;
   // The source as text, when there is one, to check repeated choruses against.
   let sourceText = "";
+  // The source's own text, to see whether it names its key (PDF text layer included).
+  let keyText = "";
   // Track A direct result when a structured source (UG link or clean single-song digital PDF) parses cleanly.
   // deno-lint-ignore no-explicit-any
   let directSheet: any = null;
@@ -637,6 +642,7 @@ Deno.serve(async (req: Request) => {
     }
     const text = typeof body?.text === "string" ? body.text.trim() : "";
     sourceText = text;
+    keyText = text;
     if (!text || text.length < 10) return json({ error: "Paste a chord sheet first." });
     if (text.length > 40_000) return json({ error: "Pasted text is too long (max 40,000 characters)." });
     userContent.push({
@@ -673,6 +679,7 @@ Deno.serve(async (req: Request) => {
       const bytes = Uint8Array.from(atob(pdfData), (ch) => ch.charCodeAt(0));
       const pdfInfo = await pdfExtract(bytes);
       layout = pdfInfo.layoutLines;
+      keyText = pdfInfo.structuredLines.join("\n");
       // Step 5: Clean single-song digital PDFs with section names can use Track A directly
       // when there is no custom user steer note requiring AI interpretation.
       if (!note) {
@@ -726,6 +733,7 @@ Deno.serve(async (req: Request) => {
     const extracted = pageDataForImport(pageHtml);
     const pageText = extracted.text;
     sourceText = extracted.taggedText;
+    keyText = pageText;
     if (pageText.length < 200) {
       return json({ error: "That page builds itself in the browser, so it can’t be read from a link. Copy the song and paste it instead." });
     }
@@ -934,6 +942,9 @@ Deno.serve(async (req: Request) => {
     if (exact.length) realignToLayout(sheet.sections, exact, isValidChordToken);
     const source = sourceText || (sheet.monospaced === true && typeof sheet.source_text === "string" ? sheet.source_text : "");
     if (source) restoreChangedChoruses(sheet.sections, source, isValidChordToken);
+    // A key the AI took from the first chord, when the chords clearly live in another key.
+    const fixedKey = correctKeyLabel(sheet, sourceStatesKey(keyText || source));
+    if (fixedKey) sheet.key = fixedKey;
     collapseWrittenRepeats(sheet.sections);
     delete sheet.source_text;
     delete sheet.monospaced;

@@ -722,6 +722,67 @@ function inferKeyFromSections(sections: Array<{ lines?: Array<{ text?: string; t
   return last || first || "G";
 }
 
+// ---------------------------------------------------------------------------
+// Key label check: with no key stated in the source, the AI sometimes names the first chord as
+// the key (a song in D that opens on G gets "G"). Relabel only when the chords clearly belong to
+// another key AND the song comes home to that key's chord at the end, so songs that really live on
+// a borrowed chord (D–C–G in D) keep their label. Never changes a chord.
+// ---------------------------------------------------------------------------
+const KEY_PITCH: Record<string, number> = {
+  C: 0, "B#": 0, "C#": 1, Db: 1, D: 2, "D#": 3, Eb: 3, E: 4, Fb: 4, F: 5, "E#": 5,
+  "F#": 6, Gb: 6, G: 7, "G#": 8, Ab: 8, A: 9, "A#": 10, Bb: 10, B: 11, Cb: 11
+};
+const MAJOR_KEY_NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+const MINOR_KEY_NAMES = ["Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm"];
+const DIATONIC: Record<number, string> = { 0: "maj", 2: "min", 4: "min", 5: "maj", 7: "maj", 9: "min", 11: "dim" };
+
+function chordShape(chord: string): { pitch: number; kind: string } | null {
+  const m = String(chord || "").trim().match(/^([A-G][#b]?)(.*?)(?:\/[A-G][#b]?)?$/);
+  if (!m || KEY_PITCH[m[1]] === undefined) return null;
+  const q = m[2] || "";
+  const kind = /^(dim|°|ø|m7b5)/.test(q) ? "dim" : /^(m(?!aj)|min|-)/.test(q) ? "min" : "maj";
+  return { pitch: KEY_PITCH[m[1]], kind };
+}
+
+/** A corrected key label, or null to keep the AI's. `sourceStatesKey`: the source names its key. */
+function correctKeyLabel(
+  sheet: { key?: string; sections?: Array<{ lines?: Array<{ text?: string; tab?: boolean }> }> },
+  sourceStatesKey: boolean
+): string | null {
+  if (sourceStatesKey) return null;
+  const key = String(sheet?.key || "").trim().match(/^([A-G][#b]?)(m?)$/);
+  if (!key || KEY_PITCH[key[1]] === undefined) return null;
+  const aiCenter = key[2] ? (KEY_PITCH[key[1]] + 3) % 12 : KEY_PITCH[key[1]];
+  const shapes: Array<{ pitch: number; kind: string }> = [];
+  for (const sec of sheet.sections || []) {
+    for (const l of sec.lines || []) {
+      if (l.tab || !l.text) continue;
+      for (const c of chordList(l.text)) {
+        const sh = chordShape(c);
+        if (sh) shapes.push(sh);
+      }
+    }
+  }
+  if (shapes.length < 8) return null;
+  const fit = (center: number) =>
+    shapes.filter((sh) => {
+      const want = DIATONIC[((sh.pitch - center) % 12 + 12) % 12];
+      return want === sh.kind || (want === "dim" && sh.kind === "min");
+    }).length / shapes.length;
+  let best = aiCenter;
+  for (let c = 0; c < 12; c++) if (fit(c) > fit(best)) best = c;
+  if (best === aiCenter || fit(best) < 0.9 || fit(aiCenter) > 0.75) return null;
+  const last = shapes[shapes.length - 1];
+  if (last.kind === "maj" && last.pitch === best) return MAJOR_KEY_NAMES[best];
+  if (last.kind === "min" && last.pitch === (best + 9) % 12) return MINOR_KEY_NAMES[(best + 9) % 12];
+  return null;
+}
+
+/** Whether the source names its key ("Key: D", "Key - E", "key of G"). */
+function sourceStatesKey(text: string): boolean {
+  return /\bkey\s*(?:of\s*)?[:\-–—=]?\s*[A-G][#b]?(?:m|min|minor|maj|major)?\b/i.test(String(text || ""));
+}
+
 function buildFormString(sections: Array<{ type: string; label?: string | null }>): string {
   const parts: string[] = [];
   let vNum = 0;
@@ -1925,7 +1986,7 @@ READ THE MESS:
 - Drop chord shape diagrams, finger charts, copyright and CCLI lines, "submitted by" lines, video links, and buttons like "View Lyrics". A small block of tab or fret numbers that only shows how to finger one chord (often under a chord name at the top) is a chord diagram, not part of the song.
 - Write the title in Title Case, even if the source is all capitals.
 - Artist is the performing artist. A hymn or chart with only writer credits ("Words and Music by...") uses the writers' names: "A & B" or "A, B & C". Only people or bands, never "Traditional" or "American folk tune". Use null when no name is given.
-- key: use the key the source states ("Key - E", "Key: D"). If it states none, use the key the song starts in, even if it changes key later.
+- key: use the key the source states ("Key - E", "Key: D"). If it states none, use the song's home key at the start: the chord its opening section comes home to, which is often not the first chord (a song in D can open on a G chord). If it changes key later, still use the starting key.
 - Section names in the source can be wrong. A chorus comes back with the same words; a section whose words never come back is a verse, even if the source calls it "Chorus" or "Refrain".
 - If the input holds more than one song, transcribe only the first one and list the others in other_songs.
 
@@ -2079,7 +2140,8 @@ Deno.serve(async (req: Request) => {
         await logAiCall(supabase, "cb_melody", MODEL_MELODY, false, ms, payload?.usage, userId);
         return json({ error: "The AI didn’t send the melody ranges back. Try again in a minute." });
       }
-      const byId = new Map(list.map((x: { id: string; key: string; chords: string[] }) => [x.id, x]));
+      type MelodyRequestSong = { id: string; title: string; artist: string; key: string; chords: string[] };
+      const byId = new Map<string, MelodyRequestSong>(list.map((x: MelodyRequestSong) => [x.id, x] as [string, MelodyRequestSong]));
       const melodies = (Array.isArray(tool?.input?.songs) ? tool.input.songs : [])
         // deno-lint-ignore no-explicit-any
         .map((item: any) => melodyFromAi(item, byId.get(String(item?.id || ""))))
@@ -2101,6 +2163,8 @@ Deno.serve(async (req: Request) => {
   let withSource = false;
   // The source as text, when there is one, to check repeated choruses against.
   let sourceText = "";
+  // The source's own text, to see whether it names its key (PDF text layer included).
+  let keyText = "";
   // Track A direct result when a structured source (UG link or clean single-song digital PDF) parses cleanly.
   // deno-lint-ignore no-explicit-any
   let directSheet: any = null;
@@ -2115,6 +2179,7 @@ Deno.serve(async (req: Request) => {
     }
     const text = typeof body?.text === "string" ? body.text.trim() : "";
     sourceText = text;
+    keyText = text;
     if (!text || text.length < 10) return json({ error: "Paste a chord sheet first." });
     if (text.length > 40_000) return json({ error: "Pasted text is too long (max 40,000 characters)." });
     userContent.push({
@@ -2151,6 +2216,7 @@ Deno.serve(async (req: Request) => {
       const bytes = Uint8Array.from(atob(pdfData), (ch) => ch.charCodeAt(0));
       const pdfInfo = await pdfExtract(bytes);
       layout = pdfInfo.layoutLines;
+      keyText = pdfInfo.structuredLines.join("\n");
       // Step 5: Clean single-song digital PDFs with section names can use Track A directly
       // when there is no custom user steer note requiring AI interpretation.
       if (!note) {
@@ -2204,6 +2270,7 @@ Deno.serve(async (req: Request) => {
     const extracted = pageDataForImport(pageHtml);
     const pageText = extracted.text;
     sourceText = extracted.taggedText;
+    keyText = pageText;
     if (pageText.length < 200) {
       return json({ error: "That page builds itself in the browser, so it can’t be read from a link. Copy the song and paste it instead." });
     }
@@ -2412,6 +2479,9 @@ Deno.serve(async (req: Request) => {
     if (exact.length) realignToLayout(sheet.sections, exact, isValidChordToken);
     const source = sourceText || (sheet.monospaced === true && typeof sheet.source_text === "string" ? sheet.source_text : "");
     if (source) restoreChangedChoruses(sheet.sections, source, isValidChordToken);
+    // A key the AI took from the first chord, when the chords clearly live in another key.
+    const fixedKey = correctKeyLabel(sheet, sourceStatesKey(keyText || source));
+    if (fixedKey) sheet.key = fixedKey;
     collapseWrittenRepeats(sheet.sections);
     delete sheet.source_text;
     delete sheet.monospaced;

@@ -3,6 +3,10 @@
 // in js/core.js (testing-skills/melody_test.py checks it). Add a line here with every release.
 
 export const REVISIONS = [
+  { version: "0.7.7", date: "2026-11-28", notes: [
+    "Imports with no key written on the sheet get the song’s home key, not its first chord (a song in D that opens on G is now labeled D).",
+    "Fixed a type error in the import function that could block deploying it."
+  ] },
   { version: "0.7.6", date: "2026-11-27", notes: [
     "Stopped shifting melodies an octave higher than the original recording (you can match in the original octave or an octave down for higher voices, never up an octave)."
   ] },

@@ -7,7 +7,9 @@ import {
   realignToLayout,
   applyPlacementNotes,
   restoreChangedChoruses,
-  chordColumns
+  chordColumns,
+  correctKeyLabel,
+  sourceStatesKey
 } from "../supabase/functions/import-sheet/layout.ts";
 import { pageDataForImport, parseUgDirect } from "../supabase/functions/import-sheet/ug.ts";
 import { chordsOf, extractColumnLines } from "../supabase/functions/import-sheet/pdf.ts";
@@ -160,6 +162,19 @@ ok("A chord-shape code like x24432 is not read as a repeat count",
    chordColumns("[ch]Bm[/ch] -   x24432", isValidChordToken) === null);
 const oddChord = parseUgDirect(ugPageOf([...body, "[Bridge]", "[tab][ch]G6add13sus[/ch]      [ch]D[/ch]\nHold me close tonight[/tab]"]));
 ok("A [ch] line with a chord it can't read sends the song to the AI", oddChord.confidence === "low", JSON.stringify({ conf: oddChord.confidence, reason: oddChord.reason }));
+
+// 12. Key label: with no stated key, a label taken from the first chord is corrected only when the
+// chords clearly live in another key and the song comes home to it.
+const sheetOf = (key: string, rows: string[]) => ({ key, sections: [{ lines: rows.map((t) => ({ text: t, tab: false })) }] });
+const opensOnIV = sheetOf("G", ["[G]Walk [D]on the [A/C#]road to[Bm]night", "[G]Carry [D]me [Asus4]home [A]now", "[G]Over the [A]hill and [Bm]far", "[G]Rest a[A]while and [D]stay"]);
+ok("A song in D that opens on G gets the key D", correctKeyLabel(opensOnIV, false) === "D", correctKeyLabel(opensOnIV, false));
+ok("A key the source states is never changed", correctKeyLabel(opensOnIV, true) === null && sourceStatesKey("Key - G\nTempo 72") && !sourceStatesKey("the key to my heart"));
+const borrowed = sheetOf("D", ["[D]Down the [C]road and [G]back", "[D]Down the [C]road and [G]back", "[D]Over the [C]hill and [G]home", "[D]Over the [C]hill and [D]home"]);
+ok("A song that lives on a borrowed chord (D, C, G in D) keeps its key", correctKeyLabel(borrowed, false) === null, correctKeyLabel(borrowed, false));
+const modulates = sheetOf("C", ["[C]One [G]two [Am]three [F]four", "[C]One [G]two [Am]three [F]four", "[C]Five [G]six [F]seven [C]eight", "[D]New [A]key [Bm]at the [D]end"]);
+ok("A song that changes key at the end keeps its starting key", correctKeyLabel(modulates, false) === null, correctKeyLabel(modulates, false));
+const minorHome = sheetOf("C", ["[Am]Night [F]falls on the [C]road [G]home", "[Am]Night [F]falls on the [C]road [G]home", "[F]Carry me [G]over the [Am]hill", "[F]Carry me [E]home a[Am]gain"]);
+ok("A minor song stays minor-named when it comes home on its minor chord", ["Am", null].includes(correctKeyLabel(minorHome, false)), correctKeyLabel(minorHome, false));
 
 for (const r of results) console.log(`[${r.pass ? "PASS" : "FAIL"}] ${r.name}` + (r.pass ? "" : ` — ${r.detail}`));
 const failed = results.filter((r) => !r.pass).length;

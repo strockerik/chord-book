@@ -246,6 +246,8 @@ def main():
           and index_src.index("recording_tuning:") < index_src.index("recording_key:")
           and "// ==== MELODY KEY NET ====" in index_src
           and "verifyRecordingKey(" in index_src)
+    check("A key with none stated is the song's home key, not its first chord (prompt + code check)",
+          "often not the first chord" in index_src and "correctKeyLabel(sheet, sourceStatesKey(" in index_src)
     check("A melody reply without the tool call is an error, not every song unknown",
           "The AI didn’t send the melody ranges back" in index_src)
     bundle = subprocess.run([sys.executable, str(ROOT / "scripts" / "bundle_import_sheet.py"), "--check"], capture_output=True, text=True)
