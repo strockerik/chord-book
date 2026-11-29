@@ -161,6 +161,39 @@ assert("transposeChordPro +2 changes key G -> A and D/F# -> E/G#",
 const backToG = transposeChordPro(up2, -2);
 assert("transposeChordPro +2 then -2 returns exact original sheet", backToG === smart.chordpro);
 
+// 4b. Repeated {{chorus}} directives must never cause Chorus 1 to be double-transposed
+const repeatSheet = `{{title: Freight Train}}
+{{key: B}}
+
+{{start_of_intro: Intro}}
+[B]   [A]   [E]   [B]
+{{end_of_intro}}
+
+{{start_of_verse: Verse 1}}
+[B]Rolling down the [A]track, [E]never looking [B]back
+{{end_of_verse}}
+
+{{start_of_chorus: Chorus}}
+[B]Hear that [A]whistle, [E]blowing down the [B]line
+{{end_of_chorus}}
+
+{{start_of_verse: Verse 2}}
+[B]Miles through the [A]night, [E]chasing morning [B]light
+{{end_of_verse}}
+
+{{chorus}}
+
+{{start_of_chorus: Chorus (5x)}}
+[B]Hear that [A]whistle, [E]blowing down the [B]line
+{{end_of_chorus}}`;
+const rewrittenA = transposeChordPro(repeatSheet, -2, "A");
+const rewrittenParsed = parse(rewrittenA);
+const chorus1Chords = (rewrittenParsed.sections.find((s) => s.type === "chorus")?.lines || [])
+  .flatMap((l) => (l.segments || []).map((g) => g.chord).filter(Boolean));
+assert("transposeChordPro with {{chorus}} repeat transposes Chorus 1 once (no double-shift)",
+  chorus1Chords.join(",") === "A,G,D,A" && !rewrittenA.includes("[F]") && !rewrittenA.includes("[C]") && rewrittenA.includes("{{chorus}}"),
+  chorus1Chords.join(",") + "\\n" + rewrittenA);
+
 // 5. Layer 1 Chord Alignment Quality Check & Auto-Fixer
 const messySheet = `{{title: QC Test}}
 {{key: G}}

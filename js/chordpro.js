@@ -237,7 +237,12 @@ export function parse(text) {
           label: val || (lastChorusSection ? lastChorusSection.label : "Chorus"),
           sidebarNote: "",
           sidebarKind: "general",
-          lines: lastChorusSection ? lastChorusSection.lines.map((l) => ({ ...l })) : [],
+          lines: lastChorusSection
+            ? lastChorusSection.lines.map((l) => ({
+                ...l,
+                ...(l.segments ? { segments: l.segments.map((s) => ({ ...s })) } : {})
+              }))
+            : [],
           isRepeatDirective: true,
           explicitLabel: val
         });
@@ -467,6 +472,7 @@ export function transposeChordPro(chordproText, semitones, targetKeyOverride = n
     model.meta.key = newKey;
   }
   for (const sec of model.sections) {
+    if (sec.isRepeatDirective || sec.type === "chorus_repeat") continue;
     for (const l of sec.lines || []) {
       if (l.segments) {
         for (const seg of l.segments) {

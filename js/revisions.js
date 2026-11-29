@@ -3,6 +3,9 @@
 // in js/core.js (testing-skills/melody_test.py checks it). Add a line here with every release.
 
 export const REVISIONS = [
+  { version: "0.7.8", date: "2026-11-29", notes: [
+    "Fixed “Rewrite in this key” double-transposing repeated choruses ({chorus}): every chorus stays in the exact same key as the rest of the song."
+  ] },
   { version: "0.7.7", date: "2026-11-28", notes: [
     "Imports with no key written on the sheet get the song’s home key, not its first chord (a song in D that opens on G is now labeled D).",
     "Fixed a type error in the import function that could block deploying it."
