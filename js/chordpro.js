@@ -461,6 +461,11 @@ export function serialize(model) {
   return out.join("\n");
 }
 
+/** Whether the sheet has guitar tab. Transposing moves chords, never tab. */
+export function hasGuitarTab(chordproText) {
+  return parse(chordproText || "").sections.some((sec) => (sec.lines || []).some((l) => l.tab !== undefined && /\d/.test(l.tab)));
+}
+
 /**
  * Transpose an entire ChordPro text by `semitones` and return the new ChordPro text.
  */
@@ -1669,7 +1674,11 @@ export function autoFixChordAlignment(chordproText) {
  */
 export function nudgeChordInChordPro(chordproText, secIdx, lineIdx, segIdx, dir = 1) {
   const model = parse(chordproText);
-  const sec = model.sections?.[secIdx];
+  let sec = model.sections?.[secIdx];
+  // A {chorus} repeat has no chords of its own: edit the chorus it repeats (the last one before it).
+  if (sec?.isRepeatDirective) {
+    sec = model.sections.slice(0, secIdx).reverse().find((s) => s.type === "chorus" && !s.isRepeatDirective);
+  }
   const lineObj = sec?.lines?.[lineIdx];
   if (!lineObj || ! Array.isArray(lineObj.segments)) return chordproText;
 

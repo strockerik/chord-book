@@ -248,6 +248,11 @@ def main():
           and "verifyRecordingKey(" in index_src)
     check("A key with none stated is the song's home key, not its first chord (prompt + code check)",
           "often not the first chord" in index_src and "correctKeyLabel(sheet, sourceStatesKey(" in index_src)
+    app_js = {n: (ROOT / "js" / n).read_text(encoding="utf-8") for n in ("library.js", "song.js")}
+    check("AI range guesses only ever run from a button: never when a song is added or My Keys opens",
+          "queueMelodyLookup" not in app_js["library.js"] and "melodyAutoLookup" not in app_js["library.js"]
+          and app_js["library.js"].count("findMelodyRanges(") == 2 and app_js["library.js"].count("lookUpMelodyRanges(") == 1
+          and app_js["song.js"].count("lookUpMelodyRanges(") == 1)
     check("A melody reply without the tool call is an error, not every song unknown",
           "The AI didn’t send the melody ranges back" in index_src)
     bundle = subprocess.run([sys.executable, str(ROOT / "scripts" / "bundle_import_sheet.py"), "--check"], capture_output=True, text=True)

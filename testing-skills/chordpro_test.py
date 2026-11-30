@@ -194,6 +194,37 @@ assert("transposeChordPro with {{chorus}} repeat transposes Chorus 1 once (no do
   chorus1Chords.join(",") === "A,G,D,A" && !rewrittenA.includes("[F]") && !rewrittenA.includes("[C]") && rewrittenA.includes("{{chorus}}"),
   chorus1Chords.join(",") + "\\n" + rewrittenA);
 
+// 4c. A {{chorus}} repeat has no chords of its own: nudging one edits the chorus it repeats.
+const twoChoruses = `{{title: Lantern}}
+{{key: G}}
+
+{{start_of_chorus: Chorus}}
+[G]Hold the lantern [D]higher now
+{{end_of_chorus}}
+
+{{chorus}}
+
+{{start_of_chorus: Chorus 2}}
+[C]Leave the lantern [G]burning low
+{{end_of_chorus}}
+
+{{chorus}}`;
+const repeatAt = parse(twoChoruses).sections.map((s, i) => (s.isRepeatDirective ? i : -1)).filter((i) => i >= 0);
+const viaRepeat1 = nudgeChordInChordPro(twoChoruses, repeatAt[0], 0, 1, 1);
+const viaRepeat2 = nudgeChordInChordPro(twoChoruses, repeatAt[1], 0, 1, 1);
+assert("Nudging a chord in a repeat edits the chorus it repeats, same as nudging that chorus",
+  viaRepeat1 !== serialize(parse(twoChoruses)) && viaRepeat1 === nudgeChordInChordPro(twoChoruses, 0, 0, 1, 1), viaRepeat1);
+assert("A repeat after a different chorus edits that one, not Chorus 1, and both repeats stay",
+  viaRepeat2 === nudgeChordInChordPro(twoChoruses, 2, 0, 1, 1) && viaRepeat2.includes("[G]Hold the lantern [D]higher now")
+  && (viaRepeat2.match(/\\{{chorus\\}}/g) || []).length === 2, viaRepeat2);
+assert("A repeat with no chorus before it is left alone", (() => {{ const t = "{{key: G}}\\n\\n{{chorus}}"; return nudgeChordInChordPro(t, 0, 0, 0, 1) === t; }})());
+
+// 4d. Guitar tab is found wherever it sits, and never in a sheet without it.
+const tabRows = "e|---3---|\\nB|---0---|\\nG|---0---|\\nD|---0---|\\nA|---2---|\\nE|---3---|";
+assert("hasGuitarTab finds a tab section, and not chords or bar lines",
+  hasGuitarTab(`{{key: G}}\\n\\n{{start_of_tab: Riff}}\\n${{tabRows}}\\n{{end_of_tab}}`)
+  && !hasGuitarTab(twoChoruses) && !hasGuitarTab("{{start_of_intro: Intro}}\\n[G] | [D] | [Em]\\n{{end_of_intro}}") && !hasGuitarTab(""));
+
 // 5. Layer 1 Chord Alignment Quality Check & Auto-Fixer
 const messySheet = `{{title: QC Test}}
 {{key: G}}

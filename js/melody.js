@@ -5,13 +5,16 @@
 // tuning move them along with the chords:
 //   { low: 45, high: 64, key: "G", source: "ai" | "you", confidence?: "high"|"medium"|"low",
 //     recording_key?: "A",
-//     original?: { key: "A", low: 47, high: 66, source: "ai" | "you", confidence },
+//     original?: { key: "A", low: 47, high: 66, source: "ai" | "you", confidence,
+//                  verified?: "Musicnotes" },   (where a checked range came from)
 //     from?: "original" | "sheet" }   (worked out from the original, or set on this sheet)
 // `low`/`high`/`key` are the one saved source for this sheet; what you sing now is worked out from
 // them (sungRange), never saved separately. `original` is the recording's own key and notes in
 // concert pitch, kept as a reference that never moves when the sheet is transposed or rewritten.
+// AI ranges are rough guesses, often several half steps off, so they're only shown. Your vocal
+// range, Bad fit, and key suggestions use verified ranges and ones you set (trustedRange).
 // Notes are MIDI numbers (60 = middle C, C4). Singers choose their octave (a man sings a woman's
-// song an octave down), so fitting a song to a voice tries the octave above and below too.
+// song an octave down), so fitting a song to a voice tries the octave below too.
 
 import { loadLocal, saveLocal } from "./core.js";
 import { NOTE_TO_PITCH, ALL_MAJOR_KEYS, ALL_MINOR_KEYS, normalizeKeyName, transposeKey, getTuning, getKeyCenter, parseChord, inferKeyFromChords } from "./chords.js";
@@ -66,7 +69,14 @@ export function soundingShift(song) {
 export function originalMelody(song) {
   const o = song?.layout_prefs?.melody?.original;
   if (!o || !o.key || !Number.isFinite(o.low) || !Number.isFinite(o.high) || o.high <= o.low) return null;
-  return { key: o.key, low: o.low, high: o.high, source: o.source || "ai", confidence: o.confidence || null };
+  return {
+    key: o.key,
+    low: o.low,
+    high: o.high,
+    source: o.source || "ai",
+    confidence: o.confidence || null,
+    ...(o.verified ? { verified: String(o.verified) } : {})
+  };
 }
 
 /** The stored melody, moved to the sheet's current written key, or null. */
@@ -89,6 +99,35 @@ export function sungRange(song) {
   if (!m) return null;
   const shift = soundingShift(song);
   return { ...m, low: m.low + shift, high: m.high + shift };
+}
+
+/**
+ * How far to trust a song's range: "verified" (worked out from a checked original), "yours" (you
+ * set it, on the sheet or as the original), "estimate" (the AI's guess), or null when there's none.
+ */
+export function rangeStatus(song) {
+  if (!storedMelody(song)) return null;
+  const m = song.layout_prefs.melody;
+  if (rangeFromOriginal(m) && originalMelody(song)?.verified) return "verified";
+  return m.source === "you" ? "yours" : "estimate";
+}
+
+/** The notes you sing now, only when they're verified or set by you. Estimates give null. */
+export function trustedRange(song) {
+  const status = rangeStatus(song);
+  return status === "verified" || status === "yours" ? sungRange(song) : null;
+}
+
+/** What to ask before the AI's guess replaces a range, or null when there's nothing to lose. */
+export function replaceRangeQuestion(song, guess) {
+  const now = sungRange(song);
+  const original = originalMelody(song);
+  if (!now && !original) return null;
+  const status = rangeStatus(song);
+  const which = original?.verified ? "the verified range" : status === "estimate" ? "the current estimate" : "the range you set";
+  const next = sungRange({ ...song, layout_prefs: { ...(song.layout_prefs || {}), melody: guess } });
+  return `Replace ${which} (${rangeText(now || original)}) with the AI’s guess (${rangeText(next)})? ` +
+    "AI guesses are often several half steps off, and key suggestions don’t use them.";
 }
 
 /** A melody you sing on `low`..`high` right now, saved against the written key. */
@@ -263,20 +302,20 @@ function nearOctave(r, center) {
 const singsWell = (s) => s.vocal_comfort === "sweet_spot" || Number(s.vocal_rating) >= 4;
 
 /**
- * Your range from the songs you sing well (Sweet spot, or 4★ and up) that have a melody:
- * their lowest low to their highest high. Also what felt too high or too low, which marks
- * the edges. Null until two such songs have a melody.
+ * Your range from the songs you sing well (Sweet spot, or 4★ and up) whose range is verified or
+ * set by you: their lowest low to their highest high. Also what felt too high or too low, which
+ * marks the edges. Null until there are two such songs.
  */
 export function deriveVocalRange(songs = []) {
-  const good = songs.filter(singsWell).map(sungRange).filter(Boolean);
+  const good = songs.filter(singsWell).map(trustedRange).filter(Boolean);
   if (good.length < 2) return null;
   const center = median(good.map((r) => (r.low + r.high) / 2));
   const placed = good.map((r) => nearOctave(r, center));
   const low = Math.min(...placed.map((r) => r.low));
   const high = Math.max(...placed.map((r) => r.high));
   const mid = (low + high) / 2;
-  const tooHigh = songs.filter((s) => s.vocal_comfort === "high_stretch").map(sungRange).filter(Boolean).map((r) => nearOctave(r, mid));
-  const tooLow = songs.filter((s) => s.vocal_comfort === "too_low").map(sungRange).filter(Boolean).map((r) => nearOctave(r, mid));
+  const tooHigh = songs.filter((s) => s.vocal_comfort === "high_stretch").map(trustedRange).filter(Boolean).map((r) => nearOctave(r, mid));
+  const tooLow = songs.filter((s) => s.vocal_comfort === "too_low").map(trustedRange).filter(Boolean).map((r) => nearOctave(r, mid));
   return {
     low,
     high,
@@ -329,16 +368,7 @@ export function bestRangeShift(sung, range, soundingKey, idealPitches = [], shif
   return best;
 }
 
-/**
- * Songs that need the AI lookup: no melody yet, or an AI range saved before the original
- * recording's notes were kept (looked up again to fill them in; ranges you set are never touched,
- * and a failed or unknown lookup leaves the old range as it was).
- */
+/** Songs with no range at all, for the optional AI guess in My Keys. It never replaces a range. */
 export function songsMissingMelody(songs = []) {
-  return songs.filter((s) => {
-    if (!s?.id || !s.title) return false;
-    const m = s.layout_prefs?.melody;
-    if (!storedMelody(s)) return !s.layout_prefs?.melody_unknown;
-    return (m.source || "ai") === "ai" && !originalMelody(s) && !m.original_unknown;
-  });
+  return songs.filter((s) => s?.id && s.title && !storedMelody(s) && !originalMelody(s) && !s.layout_prefs?.melody_unknown);
 }

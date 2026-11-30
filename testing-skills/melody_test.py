@@ -64,18 +64,20 @@ ok("A melody one step too high moves for room, not just to squeak inside",
    tight.fit.miss === 0 && tight.fit.high <= 64 && tight.fit.low >= 45 && tight.shift === -1, JSON.stringify(tight));
 ok("A melody wider than your range can't fit", m.bestRangeShift({ low: 40, high: 70 }, voice, "C").fit.miss > 0);
 
+// Ranges you set count; the same songs with AI estimates (estLib, below) must not.
+const asYours = (s) => ({ ...s, layout_prefs: { ...s.layout_prefs, melody: { ...s.layout_prefs.melody, source: "you" } } });
 const lib = [
-  { ...s1, vocal_comfort: "sweet_spot" },
-  { ...s2, vocal_rating: 5 },
+  asYours({ ...s1, vocal_comfort: "sweet_spot" }),
+  asYours({ ...s2, vocal_rating: 5 }),
   { id: "3", title: "High", key: "C", chordpro: sheet("C"), vocal_comfort: "high_stretch",
-    layout_prefs: { melody: { low: 50, high: 70, key: "C", source: "ai" } } },
+    layout_prefs: { melody: { low: 50, high: 70, key: "C", source: "you" } } },
   { id: "4", title: "Unknown", key: "D", chordpro: sheet("D"), layout_prefs: {} }
 ];
 const r = m.deriveVocalRange(lib);
 ok("Your range comes from the songs you sing well", r && r.low === 45 && r.high === 67 && r.stretchHigh === 70, JSON.stringify(r));
 ok("Fewer than two rated songs with a melody gives no range", m.deriveVocalRange([lib[0]]) === null);
-ok("Songs still missing a melody (or an old AI range without the original) are listed for lookup",
-   m.songsMissingMelody(lib).map((x) => x.id).join() === "3,4", m.songsMissingMelody(lib).map((x) => x.id).join());
+ok("Only songs with no range at all are offered an AI guess",
+   m.songsMissingMelody(lib).map((x) => x.id).join() === "4", m.songsMissingMelody(lib).map((x) => x.id).join());
 
 const rec = a.getIdealVocalRangeRecommendations(lib[2], lib);
 ok("A too-high song moves to the key that leaves room at both ends of your range",
@@ -84,7 +86,7 @@ ok("A too-high song moves to the key that leaves room at both ends of your range
    JSON.stringify({ range: rec.range, pt: rec.pureTranspose }));
 ok("A song whose notes fit counts as a good fit in any key", a.getIdealVocalRangeRecommendations(lib[0], lib).isAlreadyIdeal === true);
 
-// How it feels beats the estimate: a song marked too high moves down even when its notes "fit".
+// How it feels beats the numbers: a song marked too high moves down even when its notes "fit".
 const feltHigh = { ...lib[0], id: "5", vocal_comfort: "high_stretch" };
 const recHigh = a.getIdealVocalRangeRecommendations(feltHigh, [...lib, feltHigh]);
 ok("A song you marked too high always gets a lower key", !recHigh.isAlreadyIdeal && recHigh.felt
@@ -117,7 +119,46 @@ const page = a.renderAnalyticsDashboardHTML(lib);
 ok("My Keys shows your range", page.includes("Your vocal range") && page.includes("A2–G4"));
 ok("Bad fit lists the too-high song with the notes it would sing",
    /Bad fit \(1\)/.test(page) && /Sings D3–A#4 • Rewrite in Ab to sing A#2–F#4/.test(page), page.match(/fit-song-sub">[^<]*/g));
-ok("My Keys offers to look up the missing melodies", page.includes("Look up 2 melody ranges with AI"));
+ok("My Keys offers rough AI guesses only for songs with no range", page.includes("Get rough AI guesses for 1 song<"));
+ok("My Keys says how many ranges count", page.includes("Your songs: 3 set by you, 1 with no range."), page.match(/Your songs:[^<]*/)?.[0]);
+
+// AI estimates are shown but never used for your range, Bad fit, or key suggestions.
+const asAi = (s) => (s.layout_prefs.melody ? { ...s, layout_prefs: { melody: { ...s.layout_prefs.melody, source: "ai", confidence: "high" } } } : s);
+const estLib = lib.map(asAi);
+ok("AI estimates are labeled, even high-confidence ones, and still show their notes",
+   m.rangeStatus(estLib[0]) === "estimate" && m.trustedRange(estLib[0]) === null && m.sungRange(estLib[0]).low === 45);
+ok("Your vocal range ignores AI estimates", m.deriveVocalRange(estLib) === null);
+m.setManualVocalRange({ low: 45, high: 64 });
+const estHigh = { ...estLib[2], vocal_comfort: null };
+ok("An AI estimate past your range suggests nothing and isn't a Bad fit",
+   a.getIdealVocalRangeRecommendations(estHigh, [estHigh]).range === null && !/Bad fit \(/.test(a.renderAnalyticsDashboardHTML([estHigh])));
+const yourHigh = asYours(estHigh);
+ok("The same notes set by you do count",
+   a.getIdealVocalRangeRecommendations(yourHigh, [yourHigh]).range?.fits === false && /Bad fit \(1\)/.test(a.renderAnalyticsDashboardHTML([yourHigh])));
+const estFelt = a.getIdealVocalRangeRecommendations(estLib[2], estLib);
+ok("Your own rating still gets a key to try when the range is only an estimate",
+   estFelt.range === null && estFelt.felt && estFelt.pureTranspose.semitoneShiftFromCurrent < 0, JSON.stringify(estFelt.felt));
+m.setManualVocalRange(null);
+
+// Verified ranges (as saved from sheet music), and what each change does to the label.
+const checkedSong = { id: "v1", title: "Checked", key: "G", capo: 0, chordpro: sheet("G"), layout_prefs: {} };
+checkedSong.layout_prefs.melody = m.melodyFromRecording(checkedSong, { recording_key: "G", low: 50, high: 66 }, "you");
+checkedSong.layout_prefs.melody.original.verified = "Musicnotes";
+ok("A range from a verified original is Verified and counts",
+   m.rangeStatus(checkedSong) === "verified" && m.trustedRange(checkedSong).high === 66 && m.originalMelody(checkedSong).verified === "Musicnotes");
+const checkedMoved = { ...checkedSong, key: "A", layout_prefs: { melody: m.melodyAfterKeyFix(checkedSong, "A") } };
+ok("It stays Verified after a key fix and a transpose", m.rangeStatus(checkedMoved) === "verified" && m.rangeStatus({ ...checkedSong, preferred_transpose: 2 }) === "verified");
+const handOver = { ...checkedSong, layout_prefs: { melody: m.melodyFromSung(checkedSong, 48, 60) } };
+ok("Changing a verified song's notes by hand makes it Set by you, and keeps the verified original",
+   m.rangeStatus(handOver) === "yours" && m.originalMelody(handOver).verified === "Musicnotes");
+ok("No range has no label", m.rangeStatus({ id: "n", key: "G", chordpro: sheet("G"), layout_prefs: {} }) === null);
+const guess = m.melodyFromRecording(checkedSong, { recording_key: "G", low: 57, high: 71 });
+const ask = (s) => m.replaceRangeQuestion(s, guess) || "";
+ok("Look up asks before replacing a range, showing both",
+   ask(checkedSong).startsWith("Replace the verified range (D3–F#4) with the AI’s guess (A3–B4)?")
+   && ask(handOver).startsWith("Replace the verified range (C3–C4)") && ask(estLib[0]).startsWith("Replace the current estimate")
+   && ask(yourHigh).startsWith("Replace the range you set"), ask(checkedSong));
+ok("Look up doesn't ask when there's nothing to replace", m.replaceRangeQuestion(lib[3], guess) === null);
 ok("What's new lists this release first", REVISIONS[0]?.version === APP_VERSION && REVISIONS[0].notes.length > 0,
    `${REVISIONS[0]?.version} vs ${APP_VERSION}`);
 // Original recording and this sheet, side by side. Made-up songs; the numbers are what matter.
@@ -151,13 +192,13 @@ ok("Capo and transpose move this sheet's notes but never the original",
 const handSet = m.melodyFromSung(ain, 50, 62);
 ok("Setting this sheet's notes by hand keeps the original recording", handSet.source === "you" && handSet.original?.key === "Cm" && handSet.original.low === 51);
 
-// Old AI ranges (saved before originals were kept) get looked up again; yours never do.
+// Old AI ranges (saved before originals were kept) are left as they are.
 const oldAi = { id: "o1", title: "Old", key: "G", chordpro: progression(["G", "C", "D", "Em"]), layout_prefs: { melody: { low: 45, high: 62, key: "G", source: "ai", recording_key: "G" } } };
 const oldYou = { ...oldAi, id: "o2", layout_prefs: { melody: { low: 45, high: 62, key: "G", source: "you" } } };
 const oldUnknown = { ...oldAi, id: "o3", layout_prefs: { melody: { ...oldAi.layout_prefs.melody, original_unknown: true } } };
 const refresh = m.songsMissingMelody([oldAi, oldYou, oldUnknown, ain]).map((x) => x.id).join();
-ok("Old AI ranges without the original are looked up again; ranges you set are left alone", refresh === "o1", refresh);
-ok("An old range still works while it waits for the refresh", m.sungRange(oldAi).low === 45);
+ok("A song that already has any range, even an old AI one, is never offered for a bulk guess", refresh === "", refresh);
+ok("An old AI range still shows, as an estimate", m.sungRange(oldAi).low === 45 && m.rangeStatus(oldAi) === "estimate");
 
 // The sheet's key label against its chords.
 const wrongLabel = { id: "k1", title: "Wrong", key: "E", chordpro: progression(["Am", "G", "F", "C"]), layout_prefs: {} };

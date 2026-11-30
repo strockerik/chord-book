@@ -24,7 +24,8 @@ import { parse } from "./chordpro.js";
 import {
   getVocalRange,
   getManualVocalRange,
-  sungRange,
+  trustedRange,
+  rangeStatus,
   rangeFit,
   bestRangeShift,
   rangeText,
@@ -380,11 +381,12 @@ export function getIdealVocalRangeRecommendations(songDraftOrRow, librarySongs =
   let easyCapo = bestMatch?.capoOption || allOptions.find((o) => o.capoOption)?.capoOption || null;
   let alreadyIdeal = isAlreadyIdeal;
 
-  // When the melody's lowest and highest notes are known, they decide: a song whose notes sit
-  // inside your range is a good fit in any key, and one that runs past it moves just far enough.
+  // When the melody's lowest and highest notes are verified or set by you, they decide: a song whose
+  // notes sit inside your range is a good fit in any key, and one that runs past it moves just far
+  // enough. AI estimates are too rough to move a song on, so they don't count here.
   let range = null;
   const voice = librarySongs.length ? getVocalRange(librarySongs) : getManualVocalRange();
-  const sung = voice ? sungRange({ ...songDraftOrRow, key: writtenKey }) : null;
+  const sung = voice ? trustedRange({ ...songDraftOrRow, key: writtenKey }) : null;
   if (voice && sung) {
     const now = rangeFit(sung, voice);
     const best = bestRangeShift(sung, voice, currentSoundingKey, idealCenters.map((c) => c.pitch));
@@ -470,7 +472,7 @@ export function renderAnalyticsDashboardHTML(songs = []) {
     <section class="analytics-panel ideal-keys-config-panel">
       <h4 class="analytics-panel-title">My best keys</h4>
       <p class="analytics-panel-desc">
-        Tap the keys you sing best in. They’re only used for a new song before its melody range is known.
+        Tap the keys you sing best in. They’re only used for a new song, or one whose range isn’t verified or set by you.
       </p>
       <div class="ideal-keys-chips" id="ideal-keys-chips-group">
         ${ALL_MAJOR_KEYS.map((k) => {
@@ -532,8 +534,13 @@ export function renderAnalyticsDashboardHTML(songs = []) {
     return { song, sings, why, fix, ratedHard, target };
   }).filter(Boolean).sort((a, b) => (b.ratedHard - a.ratedHard) || a.song.title.localeCompare(b.song.title));
   const missingMelody = songsMissingMelody(songs).length;
-  const unchecked = voice ? songs.filter((x) => !sungRange(x)).length : songs.length;
-  const withMelody = songs.filter((x) => sungRange(x)).length;
+  const statuses = songs.map((x) => rangeStatus(x));
+  const countOf = (status) => statuses.filter((x) => x === status).length;
+  const unchecked = voice ? songs.filter((x) => !trustedRange(x)).length : songs.length;
+  const rangeCounts = [
+    [countOf("verified"), "verified"], [countOf("yours"), "set by you"],
+    [countOf("estimate"), "estimated (not used)"], [countOf(null), "with no range"]
+  ].filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(", ");
   const manual = getManualVocalRange();
   const noteOptions = (selected, blank) => `<option value="">${blank}</option>` +
     Array.from({ length: NOTE_HIGHEST - NOTE_LOWEST + 1 }, (_, i) => NOTE_LOWEST + i)
@@ -546,16 +553,16 @@ export function renderAnalyticsDashboardHTML(songs = []) {
             <span class="stat-sub">${voice.from === "you" ? "Set by you" : `From ${voice.count} songs you sing well`}${voice.falsettoHigh ? ` • Falsetto ${esc(midiToNote(voice.high + 1))}–${esc(midiToNote(voice.falsettoHigh))}` : ""}</span></p>
           ${voice.from === "songs" && voice.stretchHigh != null ? `<p class="analytics-panel-desc">Songs reaching ${esc(midiToNote(voice.stretchHigh))} felt like a stretch.</p>` : ""}
           ${voice.from === "songs" && voice.stretchLow != null ? `<p class="analytics-panel-desc">Songs going down to ${esc(midiToNote(voice.stretchLow))} felt too low.</p>` : ""}
-        ` : `<p class="analytics-panel-desc">Rate two or more songs Sweet spot (or 4★) that have a melody range, or set your range here.</p>`}
+        ` : `<p class="analytics-panel-desc">Rate two or more songs Sweet spot (or 4★) that have a verified range or one you set, or set your range here.</p>`}
         <div class="vocal-range-pickers">
           <label>Lowest <select id="vocal-range-low" class="input-select small-select" aria-label="Your lowest comfortable note">${noteOptions(manual?.low, "Auto")}</select></label>
           <label>Highest <select id="vocal-range-high" class="input-select small-select" aria-label="Your highest comfortable note">${noteOptions(manual?.high, "Auto")}</select></label>
           <label>Falsetto top <select id="vocal-range-falsetto" class="input-select small-select" aria-label="Highest comfortable falsetto note">${noteOptions(manual?.falsettoHigh, "Off")}</select></label>
         </div>
-        <p class="analytics-panel-desc">Songs are matched to your standard range; falsetto is shown for reference. Melody known for ${withMelody} of ${songs.length} songs.</p>
+        <p class="analytics-panel-desc">Songs are matched to your standard range; falsetto is shown for reference. Only verified ranges and ones you set count. Your songs: ${esc(rangeCounts)}.</p>
         <div class="more-inline">
           <button type="button" class="ghost-btn small-btn" id="apply-john-mayer-range-btn">Use John Mayer range (${esc(rangeText(JOHN_MAYER_RANGE))}, falsetto ${esc(midiToNote(JOHN_MAYER_RANGE.falsettoHigh))})</button>
-          ${missingMelody ? `<button type="button" class="ghost-btn small-btn" id="find-melody-ranges-btn">Look up ${missingMelody} melody range${missingMelody === 1 ? "" : "s"} with AI</button>` : ""}
+          ${missingMelody ? `<button type="button" class="ghost-btn small-btn" id="find-melody-ranges-btn">Get rough AI guesses for ${missingMelody} song${missingMelody === 1 ? "" : "s"}</button>` : ""}
         </div>
       </section>
   `;
@@ -568,7 +575,7 @@ export function renderAnalyticsDashboardHTML(songs = []) {
       <section class="analytics-panel">
         <h4 class="analytics-panel-title">Bad fit${badFits.length ? ` (${badFits.length})` : ""}</h4>
         ${badFits.length ? `
-          <p class="analytics-panel-desc">Songs you rated hard to sing, and songs whose melody runs past your range. Tap the button to change the song to that key (you can undo it), or tap a title to open it.</p>
+          <p class="analytics-panel-desc">Songs you rated hard to sing, and songs whose verified or hand-set range runs past yours. Tap the button to change the song to that key (you can undo it), or tap a title to open it.</p>
           <div class="best-fit-songs-list">
             ${badFits.map(({ song, sings, why, fix, target }) => `
               <div class="fit-song-row is-bad-fit-row">
@@ -583,8 +590,8 @@ export function renderAnalyticsDashboardHTML(songs = []) {
               </div>
             `).join("")}
           </div>
-        ` : `<p class="analytics-panel-desc">${voice ? "Every song with a known melody fits your range." : "No songs rated hard to sing."}</p>`}
-        ${unchecked ? `<p class="analytics-panel-desc">${voice ? `${unchecked} song${unchecked === 1 ? "" : "s"} can’t be checked yet: no melody range.` : "Set your range above to check every song against it."}</p>` : ""}
+        ` : `<p class="analytics-panel-desc">${voice ? "Every song with a verified range or one you set fits your voice." : "No songs rated hard to sing."}</p>`}
+        ${unchecked ? `<p class="analytics-panel-desc">${voice ? `${unchecked} song${unchecked === 1 ? "" : "s"} can’t be checked yet: no verified range or one you set.` : "Set your range above to check every song against it."}</p>` : ""}
       </section>
       <div class="analytics-hero-cards">
         <div class="stat-card is-highlight">

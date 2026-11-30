@@ -28,6 +28,7 @@ import {
 import {
   parse,
   transposeChordPro,
+  hasGuitarTab,
   auditChordAlignment,
   autoFixChordAlignment,
   nudgeChordInChordPro,
@@ -57,7 +58,9 @@ import {
   sheetKeyMismatch,
   melodyAfterKeyFix,
   rangeFromOriginal,
-  canonicalKey
+  canonicalKey,
+  rangeStatus,
+  replaceRangeQuestion
 } from "./melody.js";
 
 let activeSong = null;
@@ -292,6 +295,11 @@ export function initSongController({ onSaveSong, onDeleteSong, getLibrarySongs }
     const shown = songAsShown();
     const current = viewState.melody;
     const fromOriginal = melodyFromRecording(shown, { recording_key: origKey?.value, low, high, confidence: null }, "you");
+    // Saving a verified original without changing it keeps it verified.
+    const before = originalMelody(shown);
+    if (before?.verified && fromOriginal.original && canonicalKey(before.key) === canonicalKey(fromOriginal.original.key) && before.low === low && before.high === high) {
+      fromOriginal.original.verified = before.verified;
+    }
     // A range you set for this sheet stays yours; otherwise it's worked out again from the original.
     viewState.melody = current && !rangeFromOriginal(current) && storedMelody(shown)
       ? { ...current, original: fromOriginal.original, recording_key: fromOriginal.recording_key }
@@ -339,10 +347,19 @@ export function initSongController({ onSaveSong, onDeleteSong, getLibrarySongs }
         return;
       }
       if (!activeSong || activeSong.id !== songId) return;
-      viewState.melody = melodyFromRecording(songAsShown(), found);
+      // Ask with both ranges in view, against whatever the song has now.
+      const guess = melodyFromRecording(songAsShown(), found);
+      const question = replaceRangeQuestion(songAsShown(), guess);
+      if (question && !window.confirm(question)) {
+        toast("Kept your range.");
+        return;
+      }
+      const previous = viewState.melody;
+      viewState.melody = guess;
       viewState.isDirty = true;
       refreshSongToolbar();
-      toast(`Melody runs ${rangeText(sungRange(songAsShown()))} in this key (AI estimate from the recording).`);
+      toastAction(`Saved as an estimate: ${rangeText(sungRange(songAsShown()))}. Key suggestions don’t use it`, "Undo",
+        () => restoreMelody(songId, previous));
     } finally {
       btn.disabled = false;
       btn.textContent = "Look up";
@@ -797,6 +814,22 @@ function refreshSongToolbar(fitInfo = null) {
   if (viewState.isDirty) scheduleAutosave();
 }
 
+// Undo for Look up, even after another song has been opened.
+async function restoreMelody(songId, melody) {
+  if (activeSong?.id === songId) {
+    viewState.melody = melody;
+    viewState.isDirty = true;
+    refreshSongToolbar();
+    return;
+  }
+  const row = getLibrarySongsCallback?.().find((s) => s.id === songId);
+  if (!row || !onSaveSongCallback) return;
+  const prefs = { ...(row.layout_prefs || {}) };
+  if (melody) prefs.melody = melody;
+  else delete prefs.melody;
+  await onSaveSongCallback({ ...row, layout_prefs: prefs, updated_at: new Date().toISOString() }, { isUpdate: true });
+}
+
 // Shows the true melody notes as written/sounding on this sheet; if your voice sits an octave away, note it in the hint.
 function refreshMelodyPickers() {
   const lowPick = document.getElementById("melody-low-select");
@@ -819,11 +852,18 @@ function refreshMelodyPickers() {
   );
   const m = storedMelody(shown);
   if (hint) {
-    hint.textContent = !m
-      ? `This sheet sounds in ${soundsIn}. Pick the lowest and highest notes you sing, or Look up asks the AI.`
-      : m.source === "ai"
-        ? `This sheet sounds in ${soundsIn}. AI estimate${m.confidence === "low" ? " (unsure)" : ""}; change either note if it’s off.${octHint}`
-        : `This sheet sounds in ${soundsIn}. Set by you.${octHint}`;
+    const status = rangeStatus(shown);
+    const badge = status
+      ? `<span class="range-status is-${status}">${{ verified: "Verified", yours: "Set by you", estimate: "Estimate" }[status]}</span> `
+      : "";
+    const about = !m
+      ? " Pick the lowest and highest notes you sing. Look up gives a rough AI guess."
+      : status === "verified"
+        ? ` Range from ${originalMelody(shown).verified}.`
+        : status === "estimate"
+          ? " Not used for key suggestions, since it can be several half steps off. To use it, correct a note, or check the original below: tap Edit, then Save."
+          : "";
+    hint.innerHTML = `${badge}${esc(`This sheet sounds in ${soundsIn}.${about}${octHint}`)}`;
   }
 
   // The original recording, to check the AI against.
@@ -1103,10 +1143,16 @@ export async function rewriteInBetterKey(song) {
 // Rewrites the sheet in the suggested key, or (when only the capo has to go) saves no capo, with
 // Undo either way. A rating of how it felt in the old key no longer applies, so it's cleared.
 async function applyVoiceKey(rec) {
+  const { semitoneDelta, capo } = viewState;
   viewState.semitoneDelta = rec.pureTranspose.semitoneShiftFromWritten;
   viewState.capo = 0;
   if (viewState.semitoneDelta !== 0) {
-    await bakeTransposedKeyIntoChordPro({ clearRating: !!rec.felt });
+    if (!(await bakeTransposedKeyIntoChordPro({ clearRating: !!rec.felt }))) {
+      // Cancelled: put the key and capo on screen back as they were.
+      viewState.semitoneDelta = semitoneDelta;
+      viewState.capo = capo;
+      refreshSongView();
+    }
     return;
   }
   if (rec.felt) {
@@ -1118,8 +1164,19 @@ async function applyVoiceKey(rec) {
   });
 }
 
+// Tab can't be moved to another key, so a rewrite would leave it wrong against the new chords.
+function okToLeaveTabBehind(chordpro, newKey) {
+  return !hasGuitarTab(chordpro) || window.confirm(
+    `This song has guitar tab, and tab can’t be moved to a new key. If you rewrite in ${newKey}, the tab stays as it is and won’t match the new chords. Rewrite anyway?`
+  );
+}
+
+// Resolves to true once the sheet is rewritten, or false when nothing changed.
 async function bakeTransposedKeyIntoChordPro({ clearRating = false } = {}) {
-  if (!activeSong || viewState.semitoneDelta === 0 || !onSaveSongCallback) return;
+  if (!activeSong || viewState.semitoneDelta === 0 || !onSaveSongCallback) return false;
+  const tabSong = hasGuitarTab(activeSong.chordpro);
+  const songKey = normalizeKeyName(activeSong.key || parse(activeSong.chordpro || "").meta.key || parse(activeSong.chordpro || "").meta.inferredKey || "G");
+  if (!okToLeaveTabBehind(activeSong.chordpro, transposeKey(songKey, viewState.semitoneDelta, viewState.accidentalPref))) return false;
   clearTimeout(autosaveTimer);
   autosaveTimer = null;
   const previousSnapshot = JSON.parse(JSON.stringify(activeSong));
@@ -1162,12 +1219,13 @@ async function bakeTransposedKeyIntoChordPro({ clearRating = false } = {}) {
   await onSaveSongCallback(updated, { isUpdate: true });
   refreshSongView();
 
-  toastAction(`Rewrote in ${newKey}${clearRating ? ". Rate it again once you’ve sung it" : ""}`, "Undo", async () => {
+  toastAction(`Rewrote in ${newKey}${tabSong ? ". The tab didn’t move" : ""}${clearRating ? ". Rate it again once you’ve sung it" : ""}`, "Undo", async () => {
     cancelAutosave();
     activeSong = previousSnapshot;
     await onSaveSongCallback(previousSnapshot, { isUpdate: true });
     openSongView(previousSnapshot, { discardPending: true });
   });
+  return true;
 }
 
 // ============================================================================
@@ -1354,6 +1412,7 @@ function renderEditorVocalRangeTip() {
   `;
 
   const applyEditorShift = (shiftSemitones, targetShapesKey, newCapo, toastMsg) => {
+    if (shiftSemitones !== 0 && !okToLeaveTabBehind(chordproInput.value, targetShapesKey)) return;
     const updatedPro = transposeChordPro(chordproInput.value, shiftSemitones, targetShapesKey);
     chordproInput.value = updatedPro;
     if (keyInput) keyInput.value = targetShapesKey;

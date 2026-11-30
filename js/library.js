@@ -36,10 +36,10 @@ import {
   getDeviceProfile,
   setDeviceOverride
 } from "./device.js";
-import { initSongController, openSongView, openSongEditor, getActiveSong, showEmptySongStage, applyMelodyToOpenSong, rewriteInBetterKey } from "./song.js";
+import { initSongController, openSongView, openSongEditor, getActiveSong, getViewState, showEmptySongStage, applyMelodyToOpenSong, rewriteInBetterKey } from "./song.js";
 import { initImportModal, lookUpMelodyRanges } from "./ai.js";
 import { REVISIONS } from "./revisions.js";
-import { melodyFromRecording, storedMelody, songsMissingMelody, getVocalRange, setManualVocalRange, getManualVocalRange, JOHN_MAYER_RANGE } from "./melody.js";
+import { melodyFromRecording, storedMelody, originalMelody, songsMissingMelody, getVocalRange, setManualVocalRange, getManualVocalRange, JOHN_MAYER_RANGE } from "./melody.js";
 import { initPerformanceControls } from "./perform.js";
 import { loadSetlists, renderSetlistsSheetHTML, getSetlistItems } from "./setlists.js";
 
@@ -101,7 +101,6 @@ export async function saveSong(songObj, { isUpdate = false } = {}) {
 
   const sb = getCloud();
   if (!sb) return;
-  if (idx < 0 && !storedMelody(songObj)) queueMelodyLookup(songObj.id);
   try {
     if (isUpdate && idx >= 0) {
       const { error } = await sb.from("cb_songs").update(songObj).eq("id", songObj.id);
@@ -127,30 +126,23 @@ function openWhatsNew() {
   openSheet("whats-new-modal");
 }
 
-// A new song's melody range is looked up a moment after it is added, in one call for a whole
-// set list, without holding anything up.
-let melodyAutoLookupDone = false;
-const melodyQueue = new Set();
-let melodyTimer = null;
-function queueMelodyLookup(id) {
-  melodyQueue.add(id);
-  clearTimeout(melodyTimer);
-  melodyTimer = setTimeout(() => {
-    const ids = new Set(melodyQueue);
-    melodyQueue.clear();
-    findMelodyRanges(songs.filter((s) => ids.has(s.id)), { quiet: true });
-  }, 2500);
+// Whether a song has any range, saved or just entered on the open song.
+function hasRange(song) {
+  return !!storedMelody(song) || !!originalMelody(song) || (getActiveSong()?.id === song.id && !!getViewState().melody);
 }
 
-/** Look up and save the melody range of each song. Resolves to { found, unknown, error }. */
-export async function findMelodyRanges(list, { quiet = false } = {}) {
+/**
+ * Rough AI guesses for songs with no range, only when you ask. They're saved as estimates and
+ * never replace a range, even one you enter while the AI is working.
+ */
+async function findMelodyRanges(list) {
   const targets = list.filter((s) => s?.id && s.title);
-  if (!targets.length) return { found: 0, unknown: 0 };
+  if (!targets.length) return;
   const res = await lookUpMelodyRanges(targets);
   let found = 0;
   for (const m of res.melodies || []) {
     const cur = songs.find((s) => s.id === m.id);
-    if (!cur) continue;
+    if (!cur || hasRange(cur)) continue;
     const melody = melodyFromRecording(cur, m);
     const prefs = { ...(cur.layout_prefs || {}), melody };
     delete prefs.melody_unknown;
@@ -159,25 +151,15 @@ export async function findMelodyRanges(list, { quiet = false } = {}) {
     applyMelodyToOpenSong(cur.id, melody);
     found++;
   }
-  // Songs the AI doesn't know aren't asked about again automatically. A song that already has a
-  // range keeps it; it's only marked so the refresh doesn't ask again.
+  // Songs the AI doesn't know aren't offered again.
   for (const id of res.unknownIds || []) {
     const cur = songs.find((s) => s.id === id);
-    if (!cur) continue;
-    const prefs = { ...(cur.layout_prefs || {}) };
-    if (storedMelody(cur)) prefs.melody = { ...prefs.melody, original_unknown: true };
-    else prefs.melody_unknown = true;
-    await saveSong({ ...cur, layout_prefs: prefs }, { isUpdate: true });
-    if (prefs.melody) applyMelodyToOpenSong(cur.id, prefs.melody);
+    if (!cur || hasRange(cur)) continue;
+    await saveSong({ ...cur, layout_prefs: { ...(cur.layout_prefs || {}), melody_unknown: true } }, { isUpdate: true });
   }
   const unknown = (res.unknownIds || []).length;
-  if (res.error) {
-    if (!quiet) toastError(res.error);
-    else console.warn("Melody lookup:", res.error);
-  } else if (!quiet) {
-    toast(`Found the melody range for ${found} song${found === 1 ? "" : "s"}${unknown ? `. The AI doesn’t know ${unknown}; set those under More` : ""}.`);
-  }
-  return { found, unknown, error: res.error || null };
+  if (res.error) toastError(res.error);
+  else toast(`Saved rough AI guesses for ${found} song${found === 1 ? "" : "s"}${unknown ? `. The AI doesn’t know ${unknown}` : ""}. They aren’t used for key suggestions.`);
 }
 
 export async function deleteSongWithUndo(songObj) {
@@ -840,21 +822,6 @@ async function bootApp() {
     };
     renderAnalyticsModal();
     openSheet("analytics-modal", e.currentTarget);
-    // Songs without a melody range get one looked up, once per visit, so they can be checked
-    // against your range.
-    const missing = songsMissingMelody(songs);
-    if (getCloud() && missing.length && !melodyAutoLookupDone) {
-      melodyAutoLookupDone = true;
-      const btn = document.getElementById("find-melody-ranges-btn");
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = "Looking up melody ranges…";
-      }
-      findMelodyRanges(missing, { quiet: true }).then((r) => {
-        if (!document.getElementById("analytics-modal")?.hidden) renderAnalyticsModal();
-        if (r.found) toast(`Found the melody range for ${r.found} song${r.found === 1 ? "" : "s"}.`);
-      });
-    }
   });
 
   document.getElementById("nav-setlists-btn")?.addEventListener("click", async (e) => {

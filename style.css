@@ -2442,3 +2442,11 @@ body.no-cloud .needs-cloud { display: none !important; }
 @media (max-width: 640px) {
   .melody-original-editor .small-select, .melody-original .small-btn, .key-mismatch-hint .small-btn { min-height: 44px; }
 }
+
+/* How far to trust a song's range (More → Singing and tuning) */
+.range-status { display: inline-block; margin-right: 4px; padding: 1px 7px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; background: var(--chip); color: var(--ink); }
+.range-status.is-verified, .range-status.is-yours { background: #dcfce7; color: #166534; }
+.range-status.is-estimate { background: #fef3c7; color: #92400e; }
+/* My Keys: range buttons wrap instead of running off a phone screen */
+.vocal-range-panel .more-inline { display: flex; flex-wrap: wrap; }
+.vocal-range-panel .more-inline .ghost-btn { white-space: normal; }
