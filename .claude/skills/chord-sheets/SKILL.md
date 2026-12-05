@@ -53,6 +53,9 @@ working on a specific song.
 - Genre is broad: worship, country, rock, pop, stored in `layout_prefs.genre`.
 - The chord grammar is `isValidChordToken` (chord_net.ts, mirrored in js/chords.js). Use it
   everywhere. A second, stricter grammar once silently dropped lines with `6/9`, `Δ`, `-7`, or `mmaj7`.
+- Guitar chord diagrams (`js/chords.js`, `js/render.js`): keep `QUALITY_RE` synced with
+  `isValidChordToken` (including acoustic `2`/`4`, power, and slash chords), keep `padLeft = 26` so
+  barre labels (`4fr`, `10fr`) never clip on the left, and use dynamic 4–5 fret spans.
 
 ## 3. Importing (`supabase/functions/import-sheet/`)
 
@@ -135,7 +138,12 @@ use the free import, which formats on the device. A tab-only source has no chord
 - Repeated sections count in full but may print as reminders. Any repeated non-tab section can become
   "Repeat <kind>". Real verses are never identical, so test fixtures need distinct verses.
 - Tab: `column-span: all`, one size for every tab block in the song (the widest fills the width,
-  7.5–10pt), up to 8 pages. Raw tab rows inside a non-tab section are detected and shown as tab.
+  7.5–10pt), up to 8 pages. In `js/chordpro.js`, `isTabStaffLine` detects raw tab rows inside
+  non-tab sections (including alternate-tuning prefixes like `eb|` or `C#|`) and pulls an immediately
+  preceding plain-text chord-label line into the same monospace `{ tab }` block so labels stay
+  column-aligned and hide cleanly with "Hide tabs". `js/render.js` adds `.has-tab` on any section
+  containing a tab block; `style.css` (`column-span: all`), `js/fit.js` (`collapseRepeatedChoruses`),
+  and `js/send.js` (`twoColumns`) must all match `.has-tab` alongside `.type-tab`.
 - Safari: two-column sheets need `markColumnEnds` (no padding at column ends), or the right column
   shifts. Guard any refit on `fonts.ready` (`refitAfterFonts`), or tab songs loop forever.
 - Print (`send.js` `fitPrintPages`) is embedded with `toString`, so it must be self-contained.
@@ -148,9 +156,10 @@ use the free import, which formats on the device. A tab-only source has no chord
   their segments, and `transposeChordPro` skips repeat directives. Before v0.7.8, every "Rewrite in"
   moved Chorus 1 once more for each repeat. All 16 loaded songs with repeats broke at every shift.
 - Minor keys are listed by pitch (`ALL_MINOR_KEYS`). A list in the wrong order once sent Am to F#m.
-- Tab is never transposed. A rewrite that changes the chords asks first if the song has tab
-  (`hasGuitarTab`). Taking only the capo off doesn't ask, since the tab still matches. Cancel restores
-  the key and capo on screen.
+- Tab is never transposed: mechanical fret shifts (`+N`) destroy open strings and create unplayable
+  stretches, so playing in another open key requires re-arranging by ear or sliding a capo. A rewrite
+  that changes the chords asks first if the song has tab (`hasGuitarTab`). Taking only the capo off
+  doesn't ask, since the tab still matches. Cancel restores the key and capo on screen.
 - A rewrite saves the on-screen capo, keeps the melody's notes (moved to the new key, with the original
   untouched), and clears a "hard to sing" rating, since it described the old key. Undo restores it all.
 - Nudging a chord inside a `{chorus}` repeat edits the chorus it repeats (the last full chorus before
@@ -176,6 +185,9 @@ use the free import, which formats on the device. A tab-only source has no chord
 - `original` is the recording in **concert pitch**: the key it actually sounds in, with notes in the
   same pitch. A band tuned down a half step playing C#m shapes sounds in Cm. Mixing shape keys with
   sounding notes put whole songs a half step off.
+- The melody pickers in More (`refreshMelodyPickers()`, js/song.js) always show `sungRange(shown)`,
+  the notes as sung in the key on screen, without jumping an octave, and save hand edits back against
+  the written key.
 - `melodyFromRecording` moves the recording's notes to the sheet by the smallest key interval (6 half
   steps or less). A sheet 7 or more half steps from the recording can land an octave off. Fitting
   allows for that.
@@ -212,8 +224,11 @@ use the free import, which formats on the device. A tab-only source has no chord
 - The owner runs all SQL in the Supabase SQL Editor. Never use a service key or admin scripts from an
   automated session. SQL that names songs or holds lyrics lives in `Chords to Add/` (git-ignored).
 - Run a read-only check first, and repair only what it shows. Make repairs idempotent and guarded
-  (check the current chords before moving them). An earlier repair script with greedy multi-line regexes
-  moved sections that weren't broken.
+  (check the current chords before moving them). The ChordPro column in `public.cb_songs` is
+  `chordpro` (not `body`). Never parse or splice multi-line sections with regexes in PostgreSQL: under
+  POSIX ARE rules, the first quantifier sets greediness for the entire branch, so `[^}]*` before `.*?`
+  turns `.*?` greedy across multiple `{end_of_chorus}` blocks and shifts later verses and ending
+  choruses too. Always split and edit ChordPro line-by-line in PL/pgSQL.
 - `cb_songs` has a trigger that sets `updated_at` on every update, so timestamps show whether a script
   ran. Every row a script updates shares one timestamp.
 - Match titles case-insensitively, with curly apostrophes made straight.
@@ -229,7 +244,9 @@ use the free import, which formats on the device. A tab-only source has no chord
 
 Run all of these before any deploy, and confirm each one printed its own count:
 - `chords_test.py` (grammar, transposition, diagrams)
-- `chordpro_test.py` (parse/serialize, repeats, nudges, tab detection)
+- `chordpro_test.py` (parse/serialize, repeats, nudges, tab detection; `inline_module` must strip
+  `export` from `export async function` as well as sync declarations when bundling ES modules into a
+  classic `<script>` for headless Chrome)
 - `edge_function_policy_test.py` (caps, logging, safety, prompt rules, paste-file sync, no automatic
   lookups)
 - `melody_test.py` (range math, trust, Bad fit, What's new)
