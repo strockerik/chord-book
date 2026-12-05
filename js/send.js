@@ -870,7 +870,7 @@ function fitPrintPages(doc, ladder, collapse, targetPt, minPt) {
       };
       let run = [];
       for (const section of pageSections) {
-        if (section.classList.contains("type-tab")) {
+        if (section.classList.contains("type-tab") || section.classList.contains("has-tab")) {
           twoColumns(run);
           run = [];
           flow.appendChild(section);

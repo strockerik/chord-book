@@ -348,10 +348,11 @@ export function renderSectionHTML(sec, secIdx, opts = {}) {
         : "");
 
   const isChorus = sec.type === "chorus" || sec.type === "chorus_repeat";
+  const hasTab = sec.type === "tab" || (sec.lines || []).some((l) => l.tab !== undefined);
   const showChorusReminder = !isChorus && (opts.showChorusReminder || sec.showChorusReminder) && displayStyle !== "chords_only";
 
   return `
-    <section class="song-section type-${esc(sec.type || "verse")}${isChorus ? " is-chorus" : ""}" data-sec-idx="${secIdx}">
+    <section class="song-section type-${esc(sec.type || "verse")}${isChorus ? " is-chorus" : ""}${hasTab ? " has-tab" : ""}" data-sec-idx="${secIdx}">
       <div class="section-main-col">
         <div class="section-header-row">
           <h4 class="section-label">${esc(sec.label || "Section")}</h4>

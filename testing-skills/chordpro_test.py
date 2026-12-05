@@ -13,15 +13,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fixtures import UGLY_PASTE, SPLIT_LINE_PASTE
 
 ROOT = Path(__file__).resolve().parent.parent
+CORE_JS = ROOT / "js" / "core.js"
 CHORDS_JS = ROOT / "js" / "chords.js"
 CHORDPRO_JS = ROOT / "js" / "chordpro.js"
+RENDER_JS = ROOT / "js" / "render.js"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 
 def inline_module(path: Path) -> str:
     code = path.read_text(encoding="utf-8")
     code = re.sub(r"^\s*import\s+[\s\S]*?from\s+['\"].*?['\"];\s*$", "", code, flags=re.M)
-    code = re.sub(r"\bexport\s+(const|let|var|function|class)\b", r"\1", code)
+    code = re.sub(r"\bexport\s+(?:(async)\s+)?(const|let|var|function|class)\b", lambda m: (f"{m.group(1)} " if m.group(1) else "") + m.group(2), code)
     return code
 
 
@@ -70,7 +72,12 @@ B|---1---1---|
 
 
 def main():
-    js_code = inline_module(CHORDS_JS) + "\n" + inline_module(CHORDPRO_JS)
+    js_code = (
+        inline_module(CORE_JS) + "\n"
+        + inline_module(CHORDS_JS) + "\n"
+        + inline_module(CHORDPRO_JS) + "\n"
+        + inline_module(RENDER_JS)
+    )
     page_html = f"""<!doctype html><meta charset="utf-8"><pre id="out"></pre><script>
 {js_code}
 
@@ -224,6 +231,56 @@ const tabRows = "e|---3---|\\nB|---0---|\\nG|---0---|\\nD|---0---|\\nA|---2---|\
 assert("hasGuitarTab finds a tab section, and not chords or bar lines",
   hasGuitarTab(`{{key: G}}\\n\\n{{start_of_tab: Riff}}\\n${{tabRows}}\\n{{end_of_tab}}`)
   && !hasGuitarTab(twoChoruses) && !hasGuitarTab("{{start_of_intro: Intro}}\\n[G] | [D] | [Em]\\n{{end_of_intro}}") && !hasGuitarTab(""));
+
+// 4e. Raw guitar tab lines + chord labels inside {{start_of_intro}} parse into tab blocks,
+// round-trip cleanly, render with .has-tab + <pre class="tab-block">, and hide with hideTabs.
+const rawIntroTabSheet = `{{title: Speyside Test}}
+{{key: E}}
+
+{{start_of_intro: Intro}}
+ C/G     Am7  F         Am7  Gsus4       G
+e|-----------------------------------------|-----------------------------|
+B|----------------1-1---1----1--1--1---1--1|-1--1----1--1---1----1-----0-|
+G|---0---0---0---0----0---0h2--2--2---2p0-0h2--0-|--0-----0--0----0-----0|
+D|-----------0h2--2---3----3--3---3---3----3-|-0h2---2--2----0----0----|
+A|-------0---3-------0---3---------3---3-----|-0---------3--3----------2-|
+E|-3---3-------------------------------------|-----------3-------------3-|
+
+ Am7  Fsus2  C/G  G      C/G
+e|----0---------------------|
+B|---1--1---1---1--0-----3--|
+G|-0---0--0---0------0-0----|
+{{end_of_intro}}
+
+{{start_of_verse: Verse 1}}
+[E/B]Nothing really [A]changed
+{{end_of_verse}}`;
+const introTabParsed = parse(rawIntroTabSheet);
+assert("Raw tab lines inside start_of_intro parse into tab blocks with preceding chord labels",
+  introTabParsed.sections[0].type === "intro" &&
+  introTabParsed.sections[0].lines.length === 2 &&
+  introTabParsed.sections[0].lines.every((l) => typeof l.tab === "string") &&
+  introTabParsed.sections[0].lines[0].tab.startsWith(" C/G     Am7") &&
+  introTabParsed.sections[0].lines[1].tab.startsWith(" Am7  Fsus2"),
+  JSON.stringify(introTabParsed.sections[0]));
+assert("hasGuitarTab detects raw tab inside start_of_intro", hasGuitarTab(rawIntroTabSheet));
+const introTabRoundTrip = parse(serialize(introTabParsed));
+assert("Raw tab blocks inside start_of_intro round-trip cleanly through serialize()",
+  introTabRoundTrip.sections[0].lines.length === 2 &&
+  introTabRoundTrip.sections[0].lines[0].tab === introTabParsed.sections[0].lines[0].tab &&
+  introTabRoundTrip.sections[0].lines[1].tab === introTabParsed.sections[0].lines[1].tab,
+  serialize(introTabParsed));
+const renderedBody = renderSongBodyHTML({{ key: "E", chordpro: rawIntroTabSheet }}, {{ hideTabs: false }});
+const renderedIntroHtml = renderedBody.renderSection(renderedBody.sectionsToRender[0]);
+assert("Intro with raw tab renders with .has-tab class and <pre class=\\"tab-block\\">",
+  renderedIntroHtml.includes("song-section type-intro has-tab") &&
+  renderedIntroHtml.includes('<pre class="tab-block"><code>') &&
+  !renderedIntroHtml.includes("lyric-line"),
+  renderedIntroHtml);
+const hiddenBody = renderSongBodyHTML({{ key: "E", chordpro: rawIntroTabSheet }}, {{ hideTabs: true }});
+assert("hideTabs: true hides raw tab sections cleanly while preserving Verse 1",
+  hiddenBody.sectionsToRender.length === 1 && hiddenBody.sectionsToRender[0].sec.label === "Verse 1",
+  JSON.stringify(hiddenBody.sectionsToRender.map((s) => s.sec.label)));
 
 // 5. Layer 1 Chord Alignment Quality Check & Auto-Fixer
 const messySheet = `{{title: QC Test}}

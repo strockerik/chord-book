@@ -1014,7 +1014,8 @@ button, input, select, textarea {
 }
 /* Tab is for learning a part, not for singing along: it always spans the full page width,
    even when the verses and choruses around it are set in two columns. */
-.sheet-page.is-two-col .song-section.type-tab {
+.sheet-page.is-two-col .song-section.type-tab,
+.sheet-page.is-two-col .song-section.has-tab {
   column-span: all;
 }
 /* The fit marks the section that ends each column; it needs no gap below it. */
@@ -1257,12 +1258,13 @@ button, input, select, textarea {
 .tab-block {
   font-family: var(--font-mono);
   font-size: 0.82em;
+  line-height: 1.12;
   background: var(--paper-soft);
-  padding: 8px 10px;
+  padding: 6px 8px;
   border-radius: 6px;
   overflow-x: auto;
   max-width: 100%;
-  margin: 4px 0;
+  margin: 3px 0;
 }
 .song-comment {
   font-style: italic;

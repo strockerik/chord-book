@@ -296,7 +296,7 @@ export function collapseRepeatedChoruses(pages) {
   const seen = new Set();
   let changed = false;
   for (const page of pages) {
-    for (const section of page.querySelectorAll(".song-section:not(.type-tab)")) {
+    for (const section of page.querySelectorAll(".song-section:not(.type-tab):not(.has-tab)")) {
       const lines = section.querySelector(".section-lines");
       const rows = lines ? Array.from(lines.querySelectorAll(".lyric-line")) : [];
       if (!rows.length) continue;

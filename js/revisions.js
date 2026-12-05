@@ -3,6 +3,9 @@
 // in js/core.js (testing-skills/melody_test.py checks it). Add a line here with every release.
 
 export const REVISIONS = [
+  { version: "0.7.10", date: "2026-12-05", notes: [
+    "Guitar tab inside Intro, Outro, or Verse sections now automatically renders as a compact monospace tab block instead of stretched lyric rows, and spans full width above two-column verses."
+  ] },
   { version: "0.7.9", date: "2026-11-29", notes: [
     "Song ranges are labeled Verified, Set by you, or Estimate. Only verified ranges and ones you set are used for your vocal range, Bad fit, and key suggestions. Your own ratings still count.",
     "AI range guesses only run when you ask. Look up shows both ranges and asks before replacing one, with Undo.",

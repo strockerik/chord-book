@@ -112,6 +112,7 @@ export function parse(text) {
   let currentSection = null;
   let inTab = false;
   let tabBuffer = [];
+  let implicitTabLines = [];
   let lastChorusSection = null;
 
   const ensureSection = (type = "verse", label = null) => {
@@ -126,6 +127,12 @@ export function parse(text) {
       sections.push(currentSection);
     }
     return currentSection;
+  };
+
+  const flushImplicitTab = () => {
+    if (!implicitTabLines.length) return;
+    ensureSection("tab", "Tab").lines.push({ tab: implicitTabLines.join("\n") });
+    implicitTabLines = [];
   };
 
   for (let i = 0; i < rawLines.length; i++) {
@@ -145,6 +152,37 @@ export function parse(text) {
       tabBuffer.push(line);
       continue;
     }
+
+    if (isTabStaffLine(line)) {
+      if (implicitTabLines.length === 0 && currentSection && currentSection.lines.length > 0) {
+        // Pull an immediately preceding plain-text chord label row (skipping at most one blank
+        // spacer) into the tab block so chord labels stay monospace-aligned above e|---.
+        let checkIdx = currentSection.lines.length - 1;
+        let hasTrailingBlank = false;
+        if (currentSection.lines[checkIdx]?.blank && checkIdx > 0) {
+          hasTrailingBlank = true;
+          checkIdx--;
+        }
+        const prev = currentSection.lines[checkIdx];
+        if (prev?.segments?.length === 1 && !prev.segments[0].chord && isChordLine(prev.segments[0].lyric)) {
+          if (hasTrailingBlank) currentSection.lines.pop();
+          currentSection.lines.pop();
+          implicitTabLines.push(prev.segments[0].lyric);
+        }
+      }
+      implicitTabLines.push(line);
+      continue;
+    }
+
+    if (!trimmed && implicitTabLines.length > 0) {
+      if (i + 1 < rawLines.length && isTabStaffLine(rawLines[i + 1])) {
+        continue;
+      }
+      flushImplicitTab();
+      continue;
+    }
+
+    flushImplicitTab();
 
     // Directive {name: value} or {name}
     const dirMatch = trimmed.match(/^\{\s*([a-zA-Z0-9_-]+)(?:\s*:\s*(.*?))?\s*\}$/);
@@ -317,6 +355,8 @@ export function parse(text) {
       segments: parseChordProLine(line)
     });
   }
+
+  flushImplicitTab();
 
   if (inTab && tabBuffer.length) {
     const sec = ensureSection("tab", "Tab");
@@ -521,13 +561,20 @@ export function parseStandaloneSectionHeader(line) {
 }
 
 /**
+ * Return true if `line` is a single guitar/instrument tablature staff line (e.g. `e|---3---|`).
+ */
+export function isTabStaffLine(line) {
+  return /^[A-Ga-g][#b]?\|(?=.*--)[-0-9hpb/\\~x|^v()*\s.]+$/.test(String(line || "").trim());
+}
+
+/**
  * Determine whether a line in a standard tab is a "chord line"
  * (every token is a chord, bar line `|`, repeat `x2`, `(x2)`, or slash `/`).
  */
 export function isChordLine(line) {
   if (!line || !line.trim()) return false;
   const trimmed = line.trim();
-  if (/^[eBGDAE]\|[-0-9hpb/\\~x]+/.test(trimmed)) return false; // guitar tab line
+  if (isTabStaffLine(trimmed)) return false; // guitar tab line
   // Strip bar lines and repeat markers
   const tokens = trimmed
     .replace(/\|+/g, " ")
