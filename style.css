@@ -2452,3 +2452,30 @@ body.no-cloud .needs-cloud { display: none !important; }
 /* My Keys: range buttons wrap instead of running off a phone screen */
 .vocal-range-panel .more-inline { display: flex; flex-wrap: wrap; }
 .vocal-range-panel .more-inline .ghost-btn { white-space: normal; }
+
+/* ============================================================================
+   iPhone status bar (iOS 26 and later). Safari and Home Screen apps draw a blurred band over
+   the top of the page unless a full-width, opaque element is pinned at the very top; then iOS
+   paints the status bar solid in that element's colour. A Home Screen app also reports the
+   status bar height as 0, so padding alone can't keep the header clear. This bar is that pinned
+   element: page-coloured, as tall as the status bar when iOS reports one and never shorter than
+   12px (thinner pinned elements are ignored). It's fixed, not sticky: html and body hide
+   sideways overflow, which stops sticky from pinning. The page starts below it, and the header
+   scrolls away as before. Sheets and Play cover it. Touch screens only.
+   ============================================================================ */
+:root { --safe-top: env(safe-area-inset-top, 0px); --status-bar-cap: max(12px, var(--safe-top)); }
+.status-bar-cap { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .status-bar-cap {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 70;
+    height: var(--status-bar-cap);
+    background: var(--paper);
+  }
+  body { box-sizing: border-box; padding-top: var(--status-bar-cap); }
+  .app-header { padding-top: 6px; }
+}

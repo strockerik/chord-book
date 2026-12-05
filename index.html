@@ -14,6 +14,9 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Keeps the page out of the iPhone's blurred status bar: see .status-bar-cap in style.css -->
+  <div class="status-bar-cap no-print" aria-hidden="true"></div>
+
   <!-- Offline / Sync Banner -->
   <div id="offline-banner" class="offline-banner no-print" role="status" aria-live="polite" hidden></div>
 
@@ -522,7 +525,7 @@
           <option value="desktop">Desktop</option>
         </select>
 
-        <p class="account-version">Chord Book <button type="button" class="link-btn version-link" id="app-version-pill" title="What’s new">v0.7.10</button> · <span id="device-mode-badge">Desktop</span></p>
+        <p class="account-version">Chord Book <button type="button" class="link-btn version-link" id="app-version-pill" title="What’s new">v0.7.11</button> · <span id="device-mode-badge">Desktop</span></p>
       </div>
     </div>
   </div>

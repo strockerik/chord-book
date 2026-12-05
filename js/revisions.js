@@ -3,6 +3,9 @@
 // in js/core.js (testing-skills/melody_test.py checks it). Add a line here with every release.
 
 export const REVISIONS = [
+  { version: "0.7.11", date: "2026-12-05", notes: [
+    "On newer iPhones, the top of the app no longer sits under the blurred status bar (clock, battery, Wi-Fi). The status bar shows solid instead."
+  ] },
   { version: "0.7.10", date: "2026-12-05", notes: [
     "Guitar tab inside Intro, Outro, or Verse sections now automatically renders as a compact monospace tab block instead of stretched lyric rows, and spans full width above two-column verses."
   ] },
