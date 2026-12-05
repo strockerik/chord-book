@@ -26,3 +26,6 @@ House Index Test/
 Known Failures.md
 failure fix.md
 fix responses.md
+
+# Song-by-song case log for the chord-sheets skill (names the owner's songs)
+.claude/skills/chord-sheets/case-log.md

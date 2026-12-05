@@ -84,6 +84,8 @@ python3 testing-skills/behaviour_test.py
 
 ## 3b. Songs, Privacy & UI Conventions (v0.4)
 
+The full set of sheet, import, transposing, and vocal-range rules (and the failures behind them) is the project skill [.claude/skills/chord-sheets/SKILL.md](.claude/skills/chord-sheets/SKILL.md).
+
 **Song lyrics stay out of this repo.** The repo and site are public, so new sheets live only in Supabase behind row-level security. `Chords to Add/` is git-ignored, including the private `Chord Book - Load Into Supabase.sql` file that creates the tables and loads the song library. That file is safe to run twice and never deletes or overwrites a song.
 
 **Signed in, Supabase is the source of truth.** Signed out, the app uses a separate on-device book and sends no song data requests. A failed load shows "Couldn't load your songs", never an empty library.
@@ -98,7 +100,7 @@ python3 testing-skills/behaviour_test.py
 - Tab is for learning a part, not for singing along: a tab block always spans the full page width (the verses and choruses around it may still use two columns), and all tab blocks in a song share one size that makes the widest block fill the page width (7.5 to 10pt). "Hide tabs", beside Capo on songs that have tab, leaves tab out on screen, in Play, and in print, and is saved per song. Tab songs may run up to 8 pages.
 - Before adding a page, the fit tries other page breaks, since a repeated chorus counts in full but may print as "Repeat Chorus".
 - Choruses are written out every time they're sung. Only when a song won't fit on one page does the fit print a repeat as "Repeat Chorus". "Hide repeated choruses" in More does that on purpose.
-- Paste import is one button, and it also takes a link to a chord page. A set list PDF (or photos of several songs) adds every song. Signed in, `import-sheet` reads the paste with Sonnet 4.6 and returns the title, artist, genre, tuning, tempo, Form, and aligned sections. Signed out, or if the AI can't be reached, `smartImportText` formats it on the device, including chord sites copied on a phone (Chordie, AZChords), where each chord and word lands on its own line.
+- Paste import is one button, and it also takes a link to a chord page. A set list PDF (or photos of several songs) adds every song. Signed in, `import-sheet` reads the paste with Sonnet 5.5 (Ultimate Guitar links are built straight from the page) and returns the title, artist, genre, tuning, tempo, Form, and aligned sections. Signed out, or if the AI can't be reached, `smartImportText` formats it on the device, including chord sites copied on a phone (Chordie, AZChords), where each chord and word lands on its own line.
 - Genre stays broad: Worship, Country & Folk, Rock & Alternative, and Pop & Other. It's stored in `layout_prefs.genre`, and a song without one is Worship.
 - Auto-scroll is one steady speed per song: `js/timing.js` estimates length from BPM, time signature, the `Form:` line, intros, interludes, and repeats, then Play divides the current screen distance by that length.
 - Tuning is one of Standard, Half step down, Drop D, or Other. Half step down lowers every "Sounds in" key and vocal suggestion by one semitone.
