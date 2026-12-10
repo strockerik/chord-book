@@ -555,3 +555,28 @@ export async function lookUpMelodyRanges(songList) {
   }
   return { melodies, unknownIds };
 }
+
+/**
+ * Ask the AI to fix a sheet from a plain-words report ("the last chorus has the wrong words").
+ * `source` is an optional link or the correct version pasted in. Nothing is saved here: resolves to
+ * { chordpro, summary } to show the player, { question } when the AI needs more, or { error }.
+ */
+export async function requestSheetFix({ title, chordpro, request, source }) {
+  const sb = getCloud();
+  if (!sb) return { error: "Sign in to fix a sheet with AI" };
+  try {
+    const { data, error } = await sb.functions.invoke("import-sheet", {
+      body: { type: "fix", title: title || "", chordpro, request, source: source || "" }
+    });
+    if (error) return { error: await edgeErrorText(error) };
+    // The server answers this until the updated import-sheet function is deployed.
+    if (/unsupported import type/i.test(data?.error || "")) return { error: "Fixing with AI isn’t on the server yet" };
+    if (data?.error) return { error: data.error.replace(/\.$/, "") };
+    if (data?.question) return { question: data.question, needsSource: !!data.needs_source };
+    if (typeof data?.chordpro === "string" && data.chordpro.trim()) return { chordpro: data.chordpro, summary: data.summary || "" };
+    return { error: "The AI didn’t send a fix back" };
+  } catch (err) {
+    console.error("Sheet fix failed:", err);
+    return { error: "Couldn’t reach the AI" };
+  }
+}

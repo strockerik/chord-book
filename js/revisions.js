@@ -3,6 +3,11 @@
 // in js/core.js (testing-skills/melody_test.py checks it). Add a line here with every release.
 
 export const REVISIONS = [
+  { version: "0.7.12", date: "2026-12-10", notes: [
+    "A repeated chorus now always shows the first chorus’s words. Before, a repeat after a chorus with different words showed that chorus instead.",
+    "New: Fix this song (under More). Say what’s wrong in your own words; the AI proposes the fix, you see every change, and Apply saves it with Undo.",
+    "Imports write a chorus out in full when a different chorus came before it, and Ultimate Guitar songs with no key on the page get their key from the chords."
+  ] },
   { version: "0.7.11", date: "2026-12-05", notes: [
     "On newer iPhones, the top of the app no longer sits under the blurred status bar (clock, battery, Wi-Fi). The status bar shows solid instead."
   ] },

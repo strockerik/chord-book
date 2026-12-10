@@ -778,6 +778,37 @@ function correctKeyLabel(
   return null;
 }
 
+/**
+ * The key the chords fit best, or null with fewer than 8 chords. Ties go to the key whose home chord
+ * opens or ends the song. Named minor when the song opens on the relative minor's chord.
+ */
+function inferKeyByFit(sections: Array<{ lines?: Array<{ text?: string; tab?: boolean }> }>): string | null {
+  const shapes: Array<{ pitch: number; kind: string }> = [];
+  for (const sec of sections || []) {
+    for (const l of sec.lines || []) {
+      if (l.tab || !l.text) continue;
+      for (const c of chordList(l.text)) {
+        const sh = chordShape(c);
+        if (sh) shapes.push(sh);
+      }
+    }
+  }
+  if (shapes.length < 8) return null;
+  const fit = (center: number) =>
+    shapes.filter((sh) => {
+      const want = DIATONIC[((sh.pitch - center) % 12 + 12) % 12];
+      return want === sh.kind || (want === "dim" && sh.kind === "min");
+    }).length / shapes.length;
+  const first = shapes[0], last = shapes[shapes.length - 1];
+  const home = (c: number) => [first, last].some((sh) => (sh.kind === "maj" && sh.pitch === c) || (sh.kind === "min" && sh.pitch === (c + 9) % 12));
+  let best = -1, bestScore = -1;
+  for (let c = 0; c < 12; c++) {
+    const score = fit(c) + (home(c) ? 0.001 : 0);
+    if (score > bestScore) { best = c; bestScore = score; }
+  }
+  return first.kind === "min" && first.pitch === (best + 9) % 12 ? MINOR_KEY_NAMES[(best + 9) % 12] : MAJOR_KEY_NAMES[best];
+}
+
 /** Whether the source names its key ("Key: D", "Key - E", "key of G"). */
 function sourceStatesKey(text: string): boolean {
   return /\bkey\s*(?:of\s*)?[:\-–—=]?\s*[A-G][#b]?(?:m|min|minor|maj|major)?\b/i.test(String(text || ""));
@@ -1048,7 +1079,9 @@ function parseStructuredSheet(opts: {
 
   collapseWrittenRepeats(cleanedSections);
 
-  if (!key) key = inferKeyFromSections(cleanedSections);
+  // No key on the page: name it from how the chords fit (a song in B with an E chord at the end is in
+  // B), falling back to the last chord only when there aren't enough chords to tell.
+  if (!key) key = inferKeyByFit(cleanedSections) || inferKeyFromSections(cleanedSections);
   const finalTitle = title ? (title === title.toUpperCase() ? toTitleCase(title) : title) : "";
 
   const sheet = {
@@ -1123,13 +1156,33 @@ function sheetToChordPro(sheet: {
   if (tuning && tuning !== TUNING_VALUES.standard) out.push(`{tuning: ${tuning}}`);
   out.push("");
 
+  // A repeat always means the first chorus. When a different chorus came in between (new words, a
+  // new key), "{chorus}" is ambiguous (ChordPro readers replay the most recent one), so write the
+  // first chorus out in full instead. The owner prefers choruses written out anyway.
+  const isMainChorus = (sec: { type: string; label?: string | null }) =>
+    (sec.type || "").toLowerCase() === "chorus" && !/^\s*(pre|post)/i.test(sec.label || "");
+  const firstChorus = sheet.sections.find(isMainChorus) || null;
+  let lastChorus: typeof firstChorus = null;
   sheet.sections.forEach((sec, idx) => {
     const t = (sec.type || "verse").toLowerCase();
     if (t === "chorus_repeat") {
-      out.push("{chorus}");
+      if (firstChorus && lastChorus && lastChorus !== firstChorus) {
+        writeSection(firstChorus);
+        lastChorus = firstChorus;
+      } else {
+        out.push("{chorus}");
+      }
       if (idx < sheet.sections.length - 1) out.push("");
       return;
     }
+    if (isMainChorus(sec)) lastChorus = sec;
+    writeSection(sec);
+    if (idx < sheet.sections.length - 1) out.push("");
+  });
+  return out.join("\n");
+
+  function writeSection(sec: { type: string; label?: string | null; sidebar_note?: string | null; lines: Array<{ text: string; tab?: boolean }> }) {
+    const t = (sec.type || "verse").toLowerCase();
     const tag = ["verse", "chorus", "bridge", "intro", "outro", "instrumental", "pre_chorus", "tab"].includes(t) ? t : "verse";
     const label = sec.label ? sec.label.trim() : "";
     out.push(label ? `{start_of_${tag}: ${label}}` : `{start_of_${tag}}`);
@@ -1146,9 +1199,7 @@ function sheetToChordPro(sheet: {
       }
     }
     out.push(`{end_of_${tag}}`);
-    if (idx < sheet.sections.length - 1) out.push("");
-  });
-  return out.join("\n");
+  }
 }
 
 // ===== pdf.ts =====
@@ -1574,6 +1625,8 @@ function parseUgDirect(ug: UgPageData) {
 //   { type: "pdf", pdfData: "<base64>", fileName?: "...", note?: "<optional steer>" }
 //   { type: "url", url: "<public sheet page>", note?: "<optional steer>" }
 //   { type: "melody", songs: [{ id, title, artist?, key? }] }   (up to 25; no lyrics are sent)
+//   { type: "fix", chordpro, request, title?, source? }   (a plain-words report about a wrong sheet;
+//      source is an optional link or pasted correct version. Answers { chordpro, summary } or { question })
 //
 // Response: always HTTP 200 with
 //   { result: { title, artist, key, capo, tempo, time_signature, tuning, genre, form, chordpro, notes },
@@ -1973,6 +2026,34 @@ function melodyFromAi(item: any, reqSong?: { key?: string; chords?: string[] }) 
 }
 // ==== END MELODY KEY NET ====
 
+// ---------------------------------------------------------------------------
+// Fix a sheet from a plain-words report ("the last chorus has the wrong words"). The player sees the
+// changes and applies them; nothing is saved here.
+// ---------------------------------------------------------------------------
+const MAX_FIX_REQUEST_CHARS = 1000;
+const FIX_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    needs_source: { type: "boolean", description: "True when the fix needs words or chords that are in neither the sheet nor the source given. Then leave chordpro empty and ask for a source in question." },
+    question: { type: ["string", "null"], description: "When you can't make the fix safely: one short question for the player (what's unclear, or what source you need). Otherwise null." },
+    summary: { type: "string", description: "One or two plain sentences saying what you changed, naming the sections, e.g. 'Chorus 3 now has the same words and chords as Chorus 1.' Empty when you changed nothing." },
+    chordpro: { type: "string", description: "The whole corrected sheet in the same ChordPro format, or an empty string when you made no change." }
+  },
+  required: ["needs_source", "question", "summary", "chordpro"]
+};
+
+const FIX_PROMPT = `You fix guitar chord sheets for The Chord Book. A player has found a mistake in their sheet and describes it in plain words. People read these sheets while playing guitar and singing, so every chord must sit on the right word. Always answer by calling the save_fixed_sheet tool.
+
+- Change only what the player asks for. Keep every other line, chord, label, note, and directive exactly as it is, in the same order and spelling.
+- Never fill in lyrics or chords from memory. Use only what is in the sheet and in the source the player gives. If the fix needs words or chords that are in neither, change nothing: set needs_source true and ask for a link or the correct text.
+- If the request is unclear, or would change most of the song, change nothing and ask one short question.
+- The sheet is ChordPro: [G] chords sit right before the syllable where they're played; sections are {start_of_verse: Verse 1} ... {end_of_verse} (and chorus, bridge, intro, outro, pre_chorus, instrumental, tab); {chorus} repeats the FIRST chorus, or the chorus it names, as in {chorus: Chorus 2}.
+- Check every chorus on its own: a later chorus can have different words or chords. When a repeat should be a different chorus, write that chorus out in full with its own label (Chorus 2, Chorus 3) instead of {chorus}.
+- Always call the chorus "Chorus", never "Refrain". Chord names must be real chords like G, D/F#, Am7, Csus4, A2.
+- Keep the key and capo unless the player asks to change them. If you transpose, move every chord and update {key:}.
+- Return the whole sheet, not just the changed part.`;
+
 const SYSTEM_PROMPT = `You turn guitar chord sheets into clean Chord Book sheets. People read them while playing guitar and singing, so every chord must sit on the right word and every line must read like the song. Always return your answer by calling the save_chord_sheet tool.
 
 The input may be a messy copy from a chord website, screenshots, a photo, a PDF, or an existing sheet to check.
@@ -2003,7 +2084,7 @@ KEEP IT FAITHFUL:
 
 ORGANIZE IT:
 - One section per part, in the order it is played, labeled Intro, Verse 1, Verse 2, Pre-Chorus, Chorus, Bridge, Outro, or Interlude. Always call the chorus "Chorus", never "Refrain".
-- Write the chorus out in full the first time. Each later time it is played with the same chords and words, add a section of type "chorus_repeat" with no lines. Do this for "(Repeat Chorus)" notes too. A chorus that comes back in a new key or with different words or chords is not a repeat: write it out in full with its own chords, labeled like "Chorus in D".
+- Write the chorus out in full the first time. A "chorus_repeat" (no lines) means exactly the FIRST chorus again: use it only when a later chorus has the same words and the same chords as the first one, line for line. Compare every chorus with the first, word by word, before marking it a repeat. A chorus with any different words, different chords, or a new key is not a repeat: write it out in full with its own lines, labeled like "Chorus 2" or "Chorus in D". A chorus that matches a later chorus but not the first is also written out in full. Use "chorus_repeat" for "(Repeat Chorus)" notes too.
 - When a whole section repeats, put the count in its label: "Bridge (2x)". When only some lines repeat, add a line "(Repeat 4x)" after them.
 - Notes after a section name, like "Intro: ... Palm muted" or "Verse 1: Bass will enter", become that section's sidebar_note. Chords written after "Intro:" become the intro's chord line.
 - Keep the source's line breaks where it has real lines. Rebuild lines only for phone copies that split them apart. A sung line longer than about 40 characters is easier to read while playing, so break it at a natural phrase.
@@ -2150,6 +2231,117 @@ Deno.serve(async (req: Request) => {
       return json({ melodies, unknown: list.length - melodies.length, model: MODEL_MELODY });
     } catch (err) {
       console.error("melody lookup error:", err);
+      return json({ error: "Couldn’t reach the AI. Try again later." });
+    }
+  }
+
+  // Fix a sheet the player reported as wrong, in plain words.
+  if (reqType === "fix") {
+    const sheet = typeof body?.chordpro === "string" ? body.chordpro : "";
+    const request = typeof body?.request === "string" ? body.request.trim().slice(0, MAX_FIX_REQUEST_CHARS) : "";
+    const sourceIn = typeof body?.source === "string" ? body.source.trim() : "";
+    const title = typeof body?.title === "string" ? body.title.trim().slice(0, 200) : "";
+    if (!sheet.trim() || sheet.length > 40_000) return json({ error: "There’s no sheet to fix." });
+    if (request.length < 5) return json({ error: "Say what’s wrong with the sheet." });
+    if (sourceIn.length > 40_000) return json({ error: "The correct version is too long (max 40,000 characters)." });
+
+    // An optional source: a link to the correct page, or the correct text pasted in.
+    let source = "";
+    if (/^https?:\/\//i.test(sourceIn)) {
+      const url = parseAllowedUrl(sourceIn);
+      if (!url || !(await resolvesPublic(url.hostname))) return json({ error: "That doesn’t look like a valid public link." });
+      try {
+        const pageRes = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(12_000), headers: { "User-Agent": "Mozilla/5.0 (compatible; ChordBook/0.1)", "Accept": "text/html,text/plain" } });
+        const landed = pageRes.redirected ? parseAllowedUrl(pageRes.url) : url;
+        if (!landed || (pageRes.redirected && !(await resolvesPublic(landed.hostname)))) {
+          await pageRes.body?.cancel();
+          return json({ error: "That link redirects somewhere we can’t read. Paste the correct version instead." });
+        }
+        const html = await readCapped(pageRes);
+        if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status}`);
+        source = pageDataForImport(html).text;
+      } catch {
+        return json({ error: "Couldn’t load that page. Paste the correct version instead." });
+      }
+      if (source.length < 200) return json({ error: "That page builds itself in the browser, so it can’t be read from a link. Paste the correct version instead." });
+    } else {
+      source = sourceIn;
+    }
+
+    if (!unlimited) {
+      const { data: capCount, error: capErr } = await supabase.rpc("increment_ai_usage", { usage_kind: "cb_import", daily_limit: DAILY_IMPORT_LIMIT });
+      if (capErr || typeof capCount !== "number") {
+        console.error("increment_ai_usage failed:", capErr);
+        return json({ error: LIMIT_CHECK_FAILED });
+      }
+      if (capCount < 0) return json({ error: `You’ve reached today’s limit of ${DAILY_IMPORT_LIMIT} AI requests. Try again tomorrow.` });
+    }
+
+    // deno-lint-ignore no-explicit-any
+    const ask = async (messages: any[]) => {
+      const t0 = performance.now();
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": ANTHROPIC_API_KEY!, "anthropic-version": ANTHROPIC_VERSION },
+        body: JSON.stringify({
+          model: MODEL_TEXT,
+          max_tokens: 16000,
+          ...noThinking(MODEL_TEXT),
+          system: FIX_PROMPT,
+          tools: [{ name: "save_fixed_sheet", description: "Return the corrected sheet, or a question", strict: true, input_schema: FIX_SCHEMA }],
+          tool_choice: { type: "auto" },
+          messages
+        })
+      });
+      const payload = await res.json().catch(() => null);
+      const ms = performance.now() - t0;
+      // deno-lint-ignore no-explicit-any
+      const tool = (payload?.content || []).find((b: any) => b.type === "tool_use" && b.name === "save_fixed_sheet");
+      return { res, payload, ms, tool };
+    };
+    const reasonFor = (res: Response, payload: { error?: { message?: string } } | null) => {
+      const reason = String(payload?.error?.message || "");
+      if ([429, 529].includes(res.status)) return "The AI is busy right now. Try again in a minute.";
+      if (/content filtering/i.test(reason)) return "The AI won’t work with the words of this song. Edit the sheet by hand instead.";
+      if (/credit balance|usage limits/i.test(reason)) return "The AI account has hit its spending limit.";
+      return "The AI couldn’t fix that. Try again, or edit the sheet by hand.";
+    };
+    // Every [chord] must be a real chord, and the title must survive.
+    const problemsIn = (cp: string) => {
+      const bad = [...new Set([...cp.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1].trim()).filter((c) => !isValidChordToken(c)))];
+      const problems = bad.length ? [`Invalid chords inside brackets: ${bad.join(", ")}`] : [];
+      if (!/\{title:/i.test(cp)) problems.push("The {title: } line is missing");
+      return problems;
+    };
+
+    try {
+      const content = `Song: ${title || "(untitled)"}\n\nWhat's wrong, in the player's words:\n${request}\n\nThe sheet:\n${sheet}` +
+        (source ? `\n\nThe correct version the player gave (use it only for what they asked about):\n${source.slice(0, 25_000)}` : "");
+      const messages = [{ role: "user", content }];
+      let attempt = await ask(messages);
+      if (!attempt.res.ok) {
+        await logAiCall(supabase, "cb_fix", MODEL_TEXT, false, attempt.ms, attempt.payload?.usage, userId);
+        return json({ error: reasonFor(attempt.res, attempt.payload) });
+      }
+      let input = attempt.tool?.input;
+      let problems = input?.chordpro ? problemsIn(input.chordpro) : [];
+      await logAiCall(supabase, "cb_fix", MODEL_TEXT, !!input && !problems.length, attempt.ms, attempt.payload?.usage, userId);
+      if (input && problems.length) {
+        // Repair once: send the reply back exactly as it came, then the problems.
+        attempt = await ask([...messages, { role: "assistant", content: attempt.payload.content },
+          { role: "user", content: [{ type: "tool_result", tool_use_id: attempt.tool.id, content: `Validation failed: ${problems.join("; ")}. Fix every problem and call save_fixed_sheet again.` }] }]);
+        input = attempt.res.ok ? attempt.tool?.input : null;
+        problems = input?.chordpro ? problemsIn(input.chordpro) : ["No sheet returned"];
+        await logAiCall(supabase, "cb_fix_repair", MODEL_TEXT, !!input && !problems.length, attempt.ms, attempt.payload?.usage, userId);
+      }
+      if (!input || attempt.payload?.stop_reason === "max_tokens") return json({ error: "The AI didn’t send a fix back. Try again in a minute." });
+      if (input.needs_source || !input.chordpro?.trim()) {
+        return json({ question: String(input.question || "The AI needs the correct version to make that fix. Add a link or paste it.").slice(0, 500), needs_source: !!input.needs_source });
+      }
+      if (problems.length) return json({ error: `The fix had chords the app can’t read (${problems.join("; ")}). Try again.` });
+      return json({ chordpro: input.chordpro, summary: String(input.summary || "").slice(0, 600) });
+    } catch (err) {
+      console.error("fix error:", err);
       return json({ error: "Couldn’t reach the AI. Try again later." });
     }
   }

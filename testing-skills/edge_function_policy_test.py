@@ -227,7 +227,7 @@ def main():
           and index_src.index("chordLines < 4") < index_src.index('rpc("increment_ai_usage"', index_src.index("const userContent")))
     check("Matches source lines only when their chords agree (a chorus in a new key stays)",
           "sameNames(" in layout_src and "sameRoots(" in layout_src and "Chorus in D" in index_src)
-    melody = index_src[index_src.find('if (reqType === "melody")'):index_src.find("const userContent")]
+    melody = index_src[index_src.find('if (reqType === "melody")'):index_src.find('if (reqType === "fix")')]
     check("Melody lookup checks the daily limit, fails closed, logs usage, and sends only titles",
           "increment_ai_usage" in melody and "LIMIT_CHECK_FAILED" in melody and "log_ai_call" not in melody
           and 'logAiCall(supabase, "cb_melody"' in melody
@@ -253,6 +253,17 @@ def main():
           "queueMelodyLookup" not in app_js["library.js"] and "melodyAutoLookup" not in app_js["library.js"]
           and app_js["library.js"].count("findMelodyRanges(") == 2 and app_js["library.js"].count("lookUpMelodyRanges(") == 1
           and app_js["song.js"].count("lookUpMelodyRanges(") == 1)
+    check("Prompt: a chorus repeat means exactly the first chorus, after comparing every chorus word by word",
+          "exactly the FIRST chorus again" in index_src and "Compare every chorus with the first, word by word" in index_src)
+    fix = index_src[index_src.find('if (reqType === "fix")'):index_src.find("const userContent")]
+    check("Fix a sheet: checks the daily limit and fails closed before any paid call, logs usage, and fetches links safely",
+          fix.find('rpc("increment_ai_usage"') > 0 and fix.find('rpc("increment_ai_usage"') < fix.find("api.anthropic.com")
+          and "LIMIT_CHECK_FAILED" in fix and 'logAiCall(supabase, "cb_fix"' in fix and "parseAllowedUrl(" in fix and "resolvesPublic(" in fix and "readCapped(" in fix)
+    check("Fix a sheet: never fills in from memory, asks when unsure, checks every chord, and repairs with the reply sent back as received",
+          "Never fill in lyrics or chords from memory" in index_src and "needs_source" in fix and "isValidChordToken(c)" in fix
+          and "content: attempt.payload.content" in fix and "tool_use_id: attempt.tool.id" in fix and "...noThinking(MODEL_TEXT)" in fix)
+    check("Fix a sheet: nothing is saved by the server; the app shows the change first",
+          "cb_songs" not in fix and "save_fixed_sheet" in fix)
     check("A melody reply without the tool call is an error, not every song unknown",
           "The AI didn’t send the melody ranges back" in index_src)
     bundle = subprocess.run([sys.executable, str(ROOT / "scripts" / "bundle_import_sheet.py"), "--check"], capture_output=True, text=True)

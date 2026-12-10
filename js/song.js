@@ -29,6 +29,7 @@ import {
   parse,
   transposeChordPro,
   hasGuitarTab,
+  sheetChanges,
   auditChordAlignment,
   autoFixChordAlignment,
   nudgeChordInChordPro,
@@ -41,7 +42,7 @@ import { getIdealVocalRangeRecommendations } from "./analytics.js";
 import { getDeviceProfile } from "./device.js";
 import { openPerformanceMode } from "./perform.js";
 import { printCurrentSheet, downloadSelfContainedSongHTML } from "./send.js";
-import { runAiChordAlignmentCheck, lookUpMelodyRanges } from "./ai.js";
+import { runAiChordAlignmentCheck, lookUpMelodyRanges, requestSheetFix } from "./ai.js";
 import {
   NOTE_LOWEST,
   NOTE_HIGHEST,
@@ -377,6 +378,9 @@ export function initSongController({ onSaveSong, onDeleteSong, getLibrarySongs }
     closeSheet("song-more-modal");
     await bakeTransposedKeyIntoChordPro();
   });
+
+  // Fix this song: a plain-words report goes to the AI; the change is shown before it's saved.
+  initSheetFix();
 
   // Print / Export PDF & Standalone HTML
   document.getElementById("print-sheet-btn")?.addEventListener("click", () => {
@@ -812,6 +816,135 @@ function refreshSongToolbar(fitInfo = null) {
   renderSmartAdvisorBanner(parsed, currentShapesKey, soundingKey);
 
   if (viewState.isDirty) scheduleAutosave();
+}
+
+// ============================================================================
+// Fix this song with AI
+// ============================================================================
+let pendingFix = null;
+
+function initSheetFix() {
+  const form = document.getElementById("fix-sheet-form");
+  const request = document.getElementById("fix-sheet-request");
+  const source = document.getElementById("fix-sheet-source");
+  const submit = document.getElementById("fix-sheet-submit");
+  const result = document.getElementById("fix-sheet-result");
+  const question = document.getElementById("fix-sheet-question");
+  const showForm = () => {
+    pendingFix = null;
+    if (form) form.hidden = false;
+    if (result) result.hidden = true;
+  };
+  document.getElementById("fix-sheet-btn")?.addEventListener("click", (e) => {
+    if (!activeSong) return;
+    closeSheet("song-more-modal");
+    if (request) request.value = "";
+    if (source) source.value = "";
+    if (question) question.hidden = true;
+    showForm();
+    openSheet("fix-sheet-modal", e.currentTarget);
+    request?.focus();
+  });
+  document.getElementById("fix-sheet-back")?.addEventListener("click", () => {
+    showForm();
+    request?.focus();
+  });
+  form?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!activeSong) return;
+    const what = (request?.value || "").trim();
+    if (what.length < 5) {
+      toastError("Say what’s wrong with the sheet.");
+      return;
+    }
+    flushAutosave();
+    const songId = activeSong.id;
+    const before = activeSong.chordpro || "";
+    if (question) question.hidden = true;
+    submit.disabled = true;
+    submit.textContent = "Looking at the sheet…";
+    let res;
+    try {
+      res = await requestSheetFix({ title: activeSong.title, chordpro: before, request: what, source: (source?.value || "").trim() });
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Find the fix";
+    }
+    if (!activeSong || activeSong.id !== songId || (activeSong.chordpro || "") !== before) {
+      toastError("The song changed while the AI was working. Try again.");
+      return;
+    }
+    if (res.error) {
+      toastError(res.error);
+      return;
+    }
+    if (res.question) {
+      question.textContent = res.question;
+      question.hidden = false;
+      if (res.needsSource) source?.focus();
+      return;
+    }
+    const hunks = sheetChanges(before, res.chordpro);
+    if (!hunks.length) {
+      question.textContent = "The AI didn’t find anything to change. Try saying which section and what it should be.";
+      question.hidden = false;
+      return;
+    }
+    pendingFix = { songId, before, after: res.chordpro, summary: res.summary || "" };
+    document.getElementById("fix-sheet-summary").textContent = res.summary || "Here’s the change:";
+    document.getElementById("fix-sheet-changes").innerHTML = hunks.map((h) => `
+      <div class="fix-hunk">
+        <div class="fix-section">${esc(h.section)}</div>
+        ${h.removed.map((l) => `<div class="fix-line is-removed"><span class="sr-only">Removed: </span>${esc(l)}</div>`).join("")}
+        ${h.added.map((l) => `<div class="fix-line is-added"><span class="sr-only">Added: </span>${esc(l)}</div>`).join("")}
+      </div>`).join("");
+    form.hidden = true;
+    result.hidden = false;
+  });
+  document.getElementById("fix-sheet-apply")?.addEventListener("click", async () => {
+    if (pendingFix) await applySheetFix(pendingFix);
+  });
+}
+
+// Saves the fixed sheet (with Undo), and keeps the old version in the song's history.
+async function applySheetFix(fix) {
+  if (!activeSong || activeSong.id !== fix.songId || (activeSong.chordpro || "") !== fix.before || !onSaveSongCallback) {
+    toastError("The song changed since the fix was found. Try again.");
+    return;
+  }
+  flushAutosave();
+  const previous = JSON.parse(JSON.stringify(activeSong));
+  const oldMeta = parse(fix.before).meta;
+  const newMeta = parse(fix.after).meta;
+  const updated = { ...activeSong, chordpro: fix.after, updated_at: new Date().toISOString() };
+  const oldKey = normalizeKeyName(activeSong.key || oldMeta.key || oldMeta.inferredKey || "G");
+  if (newMeta.key && normalizeKeyName(newMeta.key) !== oldKey) {
+    updated.key = normalizeKeyName(newMeta.key);
+    // A new key label over the same chords: keep the sung notes where they are.
+    const playedChords = (text) => parse(text).sections.flatMap((s) => (s.lines || []).flatMap((l) => (l.segments || []).map((g) => g.chord).filter(Boolean))).join(" ");
+    const melody = activeSong.layout_prefs?.melody;
+    if (melody && playedChords(fix.before) === playedChords(fix.after)) {
+      updated.layout_prefs = { ...(activeSong.layout_prefs || {}), melody: melodyAfterKeyFix(songAsShown(), updated.key) };
+    }
+  }
+  if ((newMeta.capo || 0) !== (oldMeta.capo || 0)) updated.capo = newMeta.capo || 0;
+  const sb = getCloud();
+  if (sb) {
+    try {
+      await sb.from("cb_song_revisions").insert({ song_id: activeSong.id, chordpro: fix.before });
+    } catch { /* the history copy is a bonus; Undo still works */ }
+  }
+  activeSong = updated;
+  await onSaveSongCallback(updated, { isUpdate: true });
+  pendingFix = null;
+  closeSheet("fix-sheet-modal");
+  openSongView(updated, { discardPending: true });
+  toastAction(fix.summary ? `Fixed. ${fix.summary}` : "Fixed the sheet.", "Undo", async () => {
+    cancelAutosave();
+    activeSong = previous;
+    await onSaveSongCallback(previous, { isUpdate: true });
+    openSongView(previous, { discardPending: true });
+  });
 }
 
 // Undo for Look up, even after another song has been opened.

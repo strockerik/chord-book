@@ -9,7 +9,9 @@ import {
   restoreChangedChoruses,
   chordColumns,
   correctKeyLabel,
-  sourceStatesKey
+  sourceStatesKey,
+  sheetToChordPro,
+  inferKeyByFit
 } from "../supabase/functions/import-sheet/layout.ts";
 import { pageDataForImport, parseUgDirect } from "../supabase/functions/import-sheet/ug.ts";
 import { chordsOf, extractColumnLines } from "../supabase/functions/import-sheet/pdf.ts";
@@ -175,6 +177,25 @@ const modulates = sheetOf("C", ["[C]One [G]two [Am]three [F]four", "[C]One [G]tw
 ok("A song that changes key at the end keeps its starting key", correctKeyLabel(modulates, false) === null, correctKeyLabel(modulates, false));
 const minorHome = sheetOf("C", ["[Am]Night [F]falls on the [C]road [G]home", "[Am]Night [F]falls on the [C]road [G]home", "[F]Carry me [G]over the [Am]hill", "[F]Carry me [E]home a[Am]gain"]);
 ok("A minor song stays minor-named when it comes home on its minor chord", ["Am", null].includes(correctKeyLabel(minorHome, false)), correctKeyLabel(minorHome, false));
+
+// 13. A repeat means the first chorus; when a different chorus came in between, write it out.
+const sec = (type: string, label: string, rows: string[]) => ({ type, label, sidebar_note: null, lines: rows.map((t) => ({ text: t, tab: false })) });
+const rep = { type: "chorus_repeat", label: "Chorus", sidebar_note: null, lines: [] };
+const ch1 = sec("chorus", "Chorus 1", ["[C#m]Carry me home on the [B]river road"]);
+const ch2 = sec("chorus", "Chorus 2", ["[C#m]Looking out across the [B]silver tide"]);
+const v = (n: number) => sec("verse", `Verse ${n}`, ["[B]Down by the [F#]water [E]again"]);
+const written = sheetToChordPro({ title: "River Road", key: "B", sections: [v(1), ch1, v(2), ch2, v(3), rep, v(4), rep] });
+const after2 = written.split("{start_of_verse: Verse 3}")[1];
+ok("A repeat after a different chorus is written out as the first chorus, never left as {chorus}",
+   !after2.split("{start_of_verse: Verse 4}")[0].includes("{chorus}") && after2.includes("{start_of_chorus: Chorus 1}") && after2.includes("Carry me home") && !after2.includes("Looking out"), after2);
+ok("Once the first chorus is back, the next repeat can stay {chorus}", after2.split("{start_of_verse: Verse 4}")[1].includes("{chorus}"), after2);
+const plain = sheetToChordPro({ title: "Plain", key: "B", sections: [v(1), ch1, v(2), rep] });
+ok("A song with one chorus keeps {chorus} for its repeats", plain.includes("{chorus}") && plain.split("Carry me home").length === 2, plain);
+
+// 14. A page with no key: name it from how the chords fit, not from the last chord.
+const inB = [sec("verse", "Verse 1", ["[B]Down by the [F#]water [E]again [B]now [F#]home", "[F#]Back a[B]long the [F#]river [E]road [B]a[F#]gain [E]"]), sec("chorus", "Chorus", ["[C#m]Carry me [F#]home on the [B]river"])];
+ok("Chords B, F#, E, C#m are in B, even when a line ends on E", inferKeyByFit(inB) === "B", inferKeyByFit(inB));
+ok("Too few chords to tell gives no key", inferKeyByFit([sec("verse", "V", ["[B]la [E]la"])]) === null);
 
 for (const r of results) console.log(`[${r.pass ? "PASS" : "FAIL"}] ${r.name}` + (r.pass ? "" : ` — ${r.detail}`));
 const failed = results.filter((r) => !r.pass).length;

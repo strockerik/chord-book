@@ -700,6 +700,37 @@ export function correctKeyLabel(
   return null;
 }
 
+/**
+ * The key the chords fit best, or null with fewer than 8 chords. Ties go to the key whose home chord
+ * opens or ends the song. Named minor when the song opens on the relative minor's chord.
+ */
+export function inferKeyByFit(sections: Array<{ lines?: Array<{ text?: string; tab?: boolean }> }>): string | null {
+  const shapes: Array<{ pitch: number; kind: string }> = [];
+  for (const sec of sections || []) {
+    for (const l of sec.lines || []) {
+      if (l.tab || !l.text) continue;
+      for (const c of chordList(l.text)) {
+        const sh = chordShape(c);
+        if (sh) shapes.push(sh);
+      }
+    }
+  }
+  if (shapes.length < 8) return null;
+  const fit = (center: number) =>
+    shapes.filter((sh) => {
+      const want = DIATONIC[((sh.pitch - center) % 12 + 12) % 12];
+      return want === sh.kind || (want === "dim" && sh.kind === "min");
+    }).length / shapes.length;
+  const first = shapes[0], last = shapes[shapes.length - 1];
+  const home = (c: number) => [first, last].some((sh) => (sh.kind === "maj" && sh.pitch === c) || (sh.kind === "min" && sh.pitch === (c + 9) % 12));
+  let best = -1, bestScore = -1;
+  for (let c = 0; c < 12; c++) {
+    const score = fit(c) + (home(c) ? 0.001 : 0);
+    if (score > bestScore) { best = c; bestScore = score; }
+  }
+  return first.kind === "min" && first.pitch === (best + 9) % 12 ? MINOR_KEY_NAMES[(best + 9) % 12] : MAJOR_KEY_NAMES[best];
+}
+
 /** Whether the source names its key ("Key: D", "Key - E", "key of G"). */
 export function sourceStatesKey(text: string): boolean {
   return /\bkey\s*(?:of\s*)?[:\-–—=]?\s*[A-G][#b]?(?:m|min|minor|maj|major)?\b/i.test(String(text || ""));
@@ -970,7 +1001,9 @@ export function parseStructuredSheet(opts: {
 
   collapseWrittenRepeats(cleanedSections);
 
-  if (!key) key = inferKeyFromSections(cleanedSections);
+  // No key on the page: name it from how the chords fit (a song in B with an E chord at the end is in
+  // B), falling back to the last chord only when there aren't enough chords to tell.
+  if (!key) key = inferKeyByFit(cleanedSections) || inferKeyFromSections(cleanedSections);
   const finalTitle = title ? (title === title.toUpperCase() ? toTitleCase(title) : title) : "";
 
   const sheet = {
@@ -1045,13 +1078,33 @@ export function sheetToChordPro(sheet: {
   if (tuning && tuning !== TUNING_VALUES.standard) out.push(`{tuning: ${tuning}}`);
   out.push("");
 
+  // A repeat always means the first chorus. When a different chorus came in between (new words, a
+  // new key), "{chorus}" is ambiguous (ChordPro readers replay the most recent one), so write the
+  // first chorus out in full instead. The owner prefers choruses written out anyway.
+  const isMainChorus = (sec: { type: string; label?: string | null }) =>
+    (sec.type || "").toLowerCase() === "chorus" && !/^\s*(pre|post)/i.test(sec.label || "");
+  const firstChorus = sheet.sections.find(isMainChorus) || null;
+  let lastChorus: typeof firstChorus = null;
   sheet.sections.forEach((sec, idx) => {
     const t = (sec.type || "verse").toLowerCase();
     if (t === "chorus_repeat") {
-      out.push("{chorus}");
+      if (firstChorus && lastChorus && lastChorus !== firstChorus) {
+        writeSection(firstChorus);
+        lastChorus = firstChorus;
+      } else {
+        out.push("{chorus}");
+      }
       if (idx < sheet.sections.length - 1) out.push("");
       return;
     }
+    if (isMainChorus(sec)) lastChorus = sec;
+    writeSection(sec);
+    if (idx < sheet.sections.length - 1) out.push("");
+  });
+  return out.join("\n");
+
+  function writeSection(sec: { type: string; label?: string | null; sidebar_note?: string | null; lines: Array<{ text: string; tab?: boolean }> }) {
+    const t = (sec.type || "verse").toLowerCase();
     const tag = ["verse", "chorus", "bridge", "intro", "outro", "instrumental", "pre_chorus", "tab"].includes(t) ? t : "verse";
     const label = sec.label ? sec.label.trim() : "";
     out.push(label ? `{start_of_${tag}: ${label}}` : `{start_of_${tag}}`);
@@ -1068,7 +1121,5 @@ export function sheetToChordPro(sheet: {
       }
     }
     out.push(`{end_of_${tag}}`);
-    if (idx < sheet.sections.length - 1) out.push("");
-  });
-  return out.join("\n");
+  }
 }

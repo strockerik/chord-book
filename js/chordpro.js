@@ -90,6 +90,18 @@ export function serializeSegments(segments) {
  *   allChords: [...]
  * }
  */
+// Which written-out chorus a {chorus} repeat plays back: the one it names (ignoring a count like
+// "(2x)" and the word "Repeat"), otherwise the first main chorus (not a pre- or post-chorus).
+function repeatedChorus(fullChoruses, label) {
+  const key = (t) => String(t || "").replace(/\(\s*\d+\s*x\s*\)/gi, "").replace(/^\s*repeat\s+/i, "").trim().toLowerCase();
+  const named = key(label);
+  if (named) {
+    const match = [...fullChoruses].reverse().find((c) => key(c.label) === named);
+    if (match) return match;
+  }
+  return fullChoruses.find((c) => !/^\s*(pre|post)/i.test(c.label || "")) || fullChoruses[0] || null;
+}
+
 export function parse(text) {
   const raw = String(text || "").replace(/\r\n/g, "\n");
   const rawLines = raw.split("\n");
@@ -113,7 +125,12 @@ export function parse(text) {
   let inTab = false;
   let tabBuffer = [];
   let implicitTabLines = [];
-  let lastChorusSection = null;
+  // Every chorus written out so far, in order. A {chorus} repeat plays back the FIRST one (the main
+  // chorus), or the one it names: {chorus: Chorus 2}. That's what every way into the book means by a
+  // repeat (the AI, the direct Ultimate Guitar path, and the library loads all compare a later
+  // chorus with the first). Replaying the most recent chorus instead showed a different chorus's
+  // words whenever one came in between.
+  const fullChoruses = [];
 
   const ensureSection = (type = "verse", label = null) => {
     if (!currentSection) {
@@ -259,7 +276,7 @@ export function parse(text) {
           explicitLabel: val
         };
         sections.push(currentSection);
-        if (secType === "chorus") lastChorusSection = currentSection;
+        if (secType === "chorus") fullChoruses.push(currentSection);
         continue;
       }
       if (SECTION_END_SET.has(name)) {
@@ -270,18 +287,20 @@ export function parse(text) {
         continue;
       }
       if (name === "chorus") {
+        const source = repeatedChorus(fullChoruses, val);
         sections.push({
           type: "chorus_repeat",
-          label: val || (lastChorusSection ? lastChorusSection.label : "Chorus"),
+          label: val || (source ? source.label : "Chorus"),
           sidebarNote: "",
           sidebarKind: "general",
-          lines: lastChorusSection
-            ? lastChorusSection.lines.map((l) => ({
+          lines: source
+            ? source.lines.map((l) => ({
                 ...l,
                 ...(l.segments ? { segments: l.segments.map((s) => ({ ...s })) } : {})
               }))
             : [],
           isRepeatDirective: true,
+          repeatOf: source ? sections.indexOf(source) : -1,
           explicitLabel: val
         });
         currentSection = null;
@@ -346,7 +365,7 @@ export function parse(text) {
         lines: []
       };
       sections.push(currentSection);
-      if (bracketHeader.type === "chorus") lastChorusSection = currentSection;
+      if (bracketHeader.type === "chorus") fullChoruses.push(currentSection);
       continue;
     }
 
@@ -499,6 +518,54 @@ export function serialize(model) {
   });
 
   return out.join("\n");
+}
+
+/**
+ * What changed between two versions of a sheet, for showing a fix before it's applied. Returns
+ * [{ section, removed: [lines], added: [lines] }] in sheet order, line for line (a longest-common-
+ * lines comparison). Lines are shown as a player reads them: section starts become their label,
+ * {chorus} reads "Repeat chorus", and other directives are left out.
+ */
+export function sheetChanges(beforeText, afterText) {
+  const show = (line) => {
+    const t = String(line || "").trim();
+    const start = t.match(/^\{(?:start_of_[a-z_]+|so[cvbt])\s*(?::\s*([^}]*))?\}$/i);
+    if (start) return { kind: "section", text: (start[1] || "").trim() || "Section" };
+    const repeat = t.match(/^\{chorus\s*(?::\s*([^}]*))?\}$/i);
+    if (repeat) return { kind: "line", text: `Repeat ${(repeat[1] || "chorus").trim()}` };
+    const key = t.match(/^\{key:\s*([^}]*)\}$/i);
+    if (key) return { kind: "line", text: `Key: ${key[1].trim()}` };
+    if (/^\{.*\}$/.test(t) || !t) return null;
+    return { kind: "line", text: t };
+  };
+  const a = String(beforeText || "").replace(/\r/g, "").split("\n").map(show).filter(Boolean);
+  const b = String(afterText || "").replace(/\r/g, "").split("\n").map(show).filter(Boolean);
+  // Longest common subsequence of lines (sheets are a few hundred lines at most).
+  const n = a.length, m = b.length;
+  const same = (x, y) => x.kind === y.kind && x.text === y.text;
+  const L = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = same(a[i], b[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const hunks = [];
+  let section = "Top", hunk = null;
+  const flush = () => { if (hunk && (hunk.removed.length || hunk.added.length)) hunks.push(hunk); hunk = null; };
+  const into = () => (hunk ||= { section, removed: [], added: [] });
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && same(a[i], b[j])) {
+      flush();
+      if (a[i].kind === "section") section = a[i].text;
+      i++; j++;
+    } else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) {
+      into().added.push(b[j].kind === "section" ? `— ${b[j].text} —` : b[j].text);
+      if (b[j].kind === "section") section = b[j].text;
+      j++;
+    } else {
+      into().removed.push(a[i].kind === "section" ? `— ${a[i].text} —` : a[i].text);
+      i++;
+    }
+  }
+  flush();
+  return hunks;
 }
 
 /** Whether the sheet has guitar tab. Transposing moves chords, never tab. */
@@ -1722,9 +1789,9 @@ export function autoFixChordAlignment(chordproText) {
 export function nudgeChordInChordPro(chordproText, secIdx, lineIdx, segIdx, dir = 1) {
   const model = parse(chordproText);
   let sec = model.sections?.[secIdx];
-  // A {chorus} repeat has no chords of its own: edit the chorus it repeats (the last one before it).
+  // A {chorus} repeat has no chords of its own: edit the chorus it plays back.
   if (sec?.isRepeatDirective) {
-    sec = model.sections.slice(0, secIdx).reverse().find((s) => s.type === "chorus" && !s.isRepeatDirective);
+    sec = sec.repeatOf >= 0 ? model.sections[sec.repeatOf] : null;
   }
   const lineObj = sec?.lines?.[lineIdx];
   if (!lineObj || ! Array.isArray(lineObj.segments)) return chordproText;

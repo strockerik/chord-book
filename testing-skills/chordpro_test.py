@@ -221,9 +221,49 @@ const viaRepeat1 = nudgeChordInChordPro(twoChoruses, repeatAt[0], 0, 1, 1);
 const viaRepeat2 = nudgeChordInChordPro(twoChoruses, repeatAt[1], 0, 1, 1);
 assert("Nudging a chord in a repeat edits the chorus it repeats, same as nudging that chorus",
   viaRepeat1 !== serialize(parse(twoChoruses)) && viaRepeat1 === nudgeChordInChordPro(twoChoruses, 0, 0, 1, 1), viaRepeat1);
-assert("A repeat after a different chorus edits that one, not Chorus 1, and both repeats stay",
-  viaRepeat2 === nudgeChordInChordPro(twoChoruses, 2, 0, 1, 1) && viaRepeat2.includes("[G]Hold the lantern [D]higher now")
+assert("A plain repeat after a different chorus still plays back and edits Chorus 1, and both repeats stay",
+  viaRepeat2 === viaRepeat1 && viaRepeat2.includes("[C]Leave the lantern [G]burning low")
   && (viaRepeat2.match(/\\{{chorus\\}}/g) || []).length === 2, viaRepeat2);
+const namedRepeat = twoChoruses.replace(/\\{{chorus\\}}$/, "{{chorus: Chorus 2}}");
+const namedAt = parse(namedRepeat).sections.length - 1;
+assert("A repeat that names a chorus plays back and edits that one",
+  parse(namedRepeat).sections[namedAt].repeatOf === 2 && nudgeChordInChordPro(namedRepeat, namedAt, 0, 1, 1) === nudgeChordInChordPro(namedRepeat, 2, 0, 1, 1));
+
+// 4e. A later chorus with different words must never show up where the first chorus repeats.
+const threeChoruses = `{{title: River Road}}
+{{key: B}}
+
+{{start_of_chorus: Chorus 1}}
+[C#m]Carry me home on the [B]river road
+{{end_of_chorus}}
+
+{{start_of_verse: Verse 2}}
+[B]Down by the water
+{{end_of_verse}}
+
+{{start_of_chorus: Chorus 2}}
+[C#m]Looking out across the [B]silver tide
+{{end_of_chorus}}
+
+{{start_of_verse: Verse 3}}
+[B]Back by the water
+{{end_of_verse}}
+
+{{chorus}}
+
+{{start_of_pre_chorus: Pre-Chorus}}
+[E]Hold on
+{{end_of_pre_chorus}}
+
+{{chorus: Repeat Chorus 2 (2x)}}`;
+const tc = parse(threeChoruses).sections;
+const words = (sec) => (sec.lines || []).map((l) => (l.segments || []).map((g) => g.lyric).join("")).join(" ");
+assert("A plain {{chorus}} after a different Chorus 2 shows Chorus 1's words, not Chorus 2's",
+  words(tc[4]).includes("Carry me home") && !words(tc[4]).includes("Looking out") && tc[4].label === "Chorus 1", words(tc[4]));
+assert("A repeat that names a chorus, with Repeat and a count, shows that chorus",
+  words(tc[6]).includes("Looking out") && tc[6].repeatOf === 2, words(tc[6]));
+assert("Writing the sheet back out keeps each repeat as written",
+  serialize(parse(threeChoruses)).includes("{{chorus}}") && serialize(parse(threeChoruses)).includes("{{chorus: Repeat Chorus 2 (2x)}}"));
 assert("A repeat with no chorus before it is left alone", (() => {{ const t = "{{key: G}}\\n\\n{{chorus}}"; return nudgeChordInChordPro(t, 0, 0, 0, 1) === t; }})());
 
 // 4d. Guitar tab is found wherever it sits, and never in a sheet without it.
@@ -281,6 +321,19 @@ const hiddenBody = renderSongBodyHTML({{ key: "E", chordpro: rawIntroTabSheet }}
 assert("hideTabs: true hides raw tab sections cleanly while preserving Verse 1",
   hiddenBody.sectionsToRender.length === 1 && hiddenBody.sectionsToRender[0].sec.label === "Verse 1",
   JSON.stringify(hiddenBody.sectionsToRender.map((s) => s.sec.label)));
+
+// 4f. A fix is shown as the lines it changes, by section, as a player reads them.
+const fixBefore = threeChoruses;
+const fixAfter = threeChoruses.replace(/\\{{chorus\\}}\\n/, "{{start_of_chorus: Chorus 3}}\\n[C#m]Carry me home on the [B]river road\\n{{end_of_chorus}}\\n");
+const fixHunks = sheetChanges(fixBefore, fixAfter);
+assert("A fix that writes out a repeated chorus shows one change, after Verse 3: the repeat out, the chorus in",
+  fixHunks.length === 1 && fixHunks[0].section === "Verse 3" && fixHunks[0].removed.join() === "Repeat chorus"
+  && fixHunks[0].added.join("|") === "— Chorus 3 —|[C#m]Carry me home on the [B]river road", JSON.stringify(fixHunks));
+const wordFix = sheetChanges(fixBefore, fixBefore.replace("silver tide", "silver sea"));
+assert("A one-word fix shows just that line, under its section", wordFix.length === 1 && wordFix[0].section === "Chorus 2"
+  && wordFix[0].removed[0].endsWith("silver tide") && wordFix[0].added[0].endsWith("silver sea"), JSON.stringify(wordFix));
+assert("No change means no changes listed, and a new key is shown plainly",
+  sheetChanges(fixBefore, fixBefore).length === 0 && sheetChanges(fixBefore, fixBefore.replace("{{key: B}}", "{{key: C}}"))[0].added[0] === "Key: C");
 
 // 5. Layer 1 Chord Alignment Quality Check & Auto-Fixer
 const messySheet = `{{title: QC Test}}

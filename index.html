@@ -148,6 +148,7 @@
         <button type="button" class="ghost-btn" id="print-sheet-btn">Print / PDF</button>
         <button type="button" class="ghost-btn" id="export-html-btn">Send as a page</button>
         <button type="button" class="ghost-btn" id="bake-transpose-key-btn" hidden>Rewrite in this key</button>
+        <button type="button" class="ghost-btn needs-cloud" id="fix-sheet-btn">Fix this song</button>
       </div>
 
       <h4 class="more-heading">View</h4>
@@ -311,6 +312,33 @@
   <!-- ========================================================================
        Modal Sheet 2: Inline Sidebar Margin Note Editor
        ======================================================================== -->
+  <!-- Fix this song: describe what's wrong; the AI proposes a change you see before it's saved -->
+  <div id="fix-sheet-modal" class="modal-sheet no-print" role="dialog" aria-modal="true" aria-labelledby="fix-sheet-title" hidden>
+    <div class="sheet-panel">
+      <div class="sheet-panel-header">
+        <h3 id="fix-sheet-title" class="sheet-panel-title">Fix this song</h3>
+        <button type="button" class="sheet-close-btn" data-close-sheet="fix-sheet-modal" aria-label="Close">×</button>
+      </div>
+      <form id="fix-sheet-form" class="sheet-form">
+        <label class="field-label" for="fix-sheet-request">What’s wrong?</label>
+        <textarea id="fix-sheet-request" class="input-textarea" rows="3" maxlength="1000" placeholder="The last chorus has the wrong words. It should be the same as the first chorus."></textarea>
+        <label class="field-label" for="fix-sheet-source">Correct version (optional)</label>
+        <textarea id="fix-sheet-source" class="input-textarea" rows="2" placeholder="A link to the right page, or the right words and chords pasted in"></textarea>
+        <p class="more-hint">The AI changes only what you describe, and won’t guess words or chords it can’t see. You’ll see every change before anything is saved.</p>
+        <button type="submit" class="solid-btn" id="fix-sheet-submit">Find the fix</button>
+      </form>
+      <p id="fix-sheet-question" class="key-mismatch-hint" role="status" hidden></p>
+      <div id="fix-sheet-result" hidden>
+        <p id="fix-sheet-summary" class="fix-summary"></p>
+        <div id="fix-sheet-changes" class="fix-changes" aria-label="Changes"></div>
+        <div class="more-inline fix-actions">
+          <button type="button" class="solid-btn" id="fix-sheet-apply">Apply fix</button>
+          <button type="button" class="ghost-btn" id="fix-sheet-back">Change the request</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="sidebar-note-modal" class="modal-sheet no-print" role="dialog" aria-modal="true" aria-labelledby="sidebar-note-modal-title" hidden>
     <div class="sheet-panel">
       <div class="sheet-panel-header">
@@ -525,7 +553,7 @@
           <option value="desktop">Desktop</option>
         </select>
 
-        <p class="account-version">Chord Book <button type="button" class="link-btn version-link" id="app-version-pill" title="What’s new">v0.7.11</button> · <span id="device-mode-badge">Desktop</span></p>
+        <p class="account-version">Chord Book <button type="button" class="link-btn version-link" id="app-version-pill" title="What’s new">v0.7.12</button> · <span id="device-mode-badge">Desktop</span></p>
       </div>
     </div>
   </div>

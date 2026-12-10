@@ -42,6 +42,15 @@ working on a specific song.
   bridge, intro, outro, instrumental, tab. `{note: …}` after the start line is the margin note.
 - A repeated chorus with the same words and chords is `{chorus}` (or `{chorus: Chorus (2x)}`). A
   chorus with different words or chords, or in a new key, is written out in full (`Chorus in D`).
+- **`{chorus}` always means the FIRST main chorus** (not a pre- or post-chorus), or the chorus it names:
+  `{chorus: Chorus 2}`. Every way into the book means that: the AI prompt, the direct Ultimate Guitar
+  path, and the library loads all compare each chorus with the first. Standard ChordPro replays the
+  most recent chorus instead. Until v0.7.12 the parser did too, so a repeat after a chorus with
+  different words (or after a post-chorus) showed the wrong words. Each repeat records which chorus
+  it plays (`repeatOf`), and nudges edit that one.
+- Compare every chorus with the first, word by word and chord by chord, before calling it a repeat.
+  When a different chorus came in between, the import writes the repeat out in full anyway
+  (`sheetToChordPro`), so no ChordPro reader can show the wrong one.
 - Repeats: a whole section repeated is `Bridge (2x)` in its label; some lines repeated get a
   `(Repeat 4x)` line; a chord-only line keeps its count on the line, `[A/C#]   [D] (x4)`, which the
   sheet shows as ×4.
@@ -98,6 +107,8 @@ validation), `layout.ts` (placement and repairs), `pdf.ts` (PDF text positions),
   the `CB_UNLIMITED_EMAILS` secret. Refuse a linked page with no chords before spending anything.
 
 **Prompt rules that came from real failures.**
+- Ultimate Guitar pages often state no key. Track A names it from how the chords fit (`inferKeyByFit`),
+  never from the last chord: a song in B whose lines end on E was labeled E.
 - Key: the key the source states. If none, the song's home key at the start: the chord its opening
   section comes home to, which is often not the first chord (a song in D can open on G). Sonnet 5.5
   read "the key the song starts in" as the first chord.
@@ -130,6 +141,14 @@ photo only helps for fixed-width (chord app) type, never printed hymnals.
 
 **Known limits.** Anthropic's content filter refuses some lyrics; the app says to paste the text and
 use the free import, which formats on the device. A tab-only source has no chords to place.
+
+**Fix this song (v0.7.12).** In More, the player says what's wrong in plain words, optionally with a link or
+the correct text. The function's `fix` request returns the whole corrected sheet plus a one-line
+summary, or a question when it needs a source. Rules: change only what was asked; never fill in words
+or chords from memory; every chord checked, with one repair turn (reply sent back as received). The
+app shows the changed lines by section (`sheetChanges`) before anything is saved. Apply keeps the old
+version in `cb_song_revisions`, saves with Undo, and refuses if the song changed meanwhile. A key-label
+change over the same chords re-anchors the melody.
 
 ## 4. Fitting a sheet to the page (`js/fit.js`, `js/render.js`, `js/send.js`)
 
