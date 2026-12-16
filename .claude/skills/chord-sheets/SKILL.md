@@ -22,7 +22,8 @@ working on a specific song.
    "Chorus", never "Refrain".
 3. **Tab is for memorizing a part, never read while singing.** Tab always spans the full page width
    (never squeezed into a column), sized as large as the width allows (7.5–10pt). The chords and words
-   around it may still use two columns. "Hide tabs" sits beside Capo.
+   around it may still use two columns. "Hide tabs" sits beside Capo. Play never shows tab, only chords and
+   words (`renderPerformSong` passes `hideTabs: true`, v0.7.13).
 4. **Each chorus is checked on its own.** A later chorus can change key or words. Never replace it with
    a copy of the first.
 5. **Vocal fit is about range, not key.** Judge a song by the lowest and highest notes its melody

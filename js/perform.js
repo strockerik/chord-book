@@ -121,9 +121,11 @@ function renderPerformSong(viewOpts = {}) {
 
   const semitoneDelta = viewOpts.semitoneDelta ?? (song.preferred_transpose || 0);
   const capo = Number(viewOpts.capo ?? song.capo ?? 0);
+  // Play is for playing and singing: chords and words only, never guitar tab.
   const model = renderSongBodyHTML(song, {
     ...viewOpts,
     semitoneDelta,
+    hideTabs: true,
     alignMode: false,
     editableNotes: false
   });

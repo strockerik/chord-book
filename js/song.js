@@ -381,6 +381,7 @@ export function initSongController({ onSaveSong, onDeleteSong, getLibrarySongs }
 
   // Fix this song: a plain-words report goes to the AI; the change is shown before it's saved.
   initSheetFix();
+  initBackToTop();
 
   // Print / Export PDF & Standalone HTML
   document.getElementById("print-sheet-btn")?.addEventListener("click", () => {
@@ -822,6 +823,28 @@ function refreshSongToolbar(fitInfo = null) {
 // Fix this song with AI
 // ============================================================================
 let pendingFix = null;
+
+// Back to top: once the song controls have scrolled away, a small button (above Play on phones)
+// brings them back. Phones and tablets scroll the window; wide screens scroll the sheet itself.
+function initBackToTop() {
+  const btn = document.getElementById("back-to-top-btn");
+  const stage = document.getElementById("song-stage-container");
+  if (!btn || !stage) return;
+  const update = () => {
+    const scrolled = Math.max(window.scrollY || 0, stage.scrollTop || 0);
+    btn.hidden = scrolled < 400;
+  };
+  window.addEventListener("scroll", update, { passive: true });
+  stage.addEventListener("scroll", update, { passive: true });
+  window.addEventListener("resize", update);
+  btn.addEventListener("click", () => {
+    const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    stage.scrollTo({ top: 0, behavior });
+    window.scrollTo({ top: 0, behavior });
+    stage.focus({ preventScroll: true });
+  });
+  update();
+}
 
 function initSheetFix() {
   const form = document.getElementById("fix-sheet-form");

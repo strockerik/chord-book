@@ -3,6 +3,10 @@
 // in js/core.js (testing-skills/melody_test.py checks it). Add a line here with every release.
 
 export const REVISIONS = [
+  { version: "0.7.13", date: "2026-12-15", notes: [
+    "A small ↑ button brings you back to the top of a song once you’ve scrolled down. On phones it sits just above Play.",
+    "Play shows only the chords and words. Guitar tab stays on the sheet."
+  ] },
   { version: "0.7.12", date: "2026-12-10", notes: [
     "A repeated chorus now always shows the first chorus’s words. Before, a repeat after a chorus with different words showed that chorus instead.",
     "New: Fix this song (under More). Say what’s wrong in your own words; the AI proposes the fix, you see every change, and Apply saves it with Undo.",
