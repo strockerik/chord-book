@@ -167,8 +167,39 @@ export function transposeChord(chordStr, semitones, targetKey = null, preference
     useFlats = parsed.root.includes("b") || (parsed.bass && parsed.bass.includes("b"));
   }
   const newRoot = transposeNote(parsed.root, steps, useFlats);
-  const newBass = parsed.bass ? transposeNote(parsed.bass, steps, useFlats) : null;
+  const newBass = parsed.bass ? spellBass(newRoot, transposeNote(parsed.bass, steps, useFlats)) : null;
   return newRoot + parsed.quality + (newBass ? "/" + newBass : "");
+}
+
+// Letters up from the root for each interval (in half steps) whose spelling guitar charts agree on:
+// D/F# (3rd), C/Bb (flat 7th), G/F# (7th), C/G (5th). Tritones and #5/b6 stay as they are.
+const BASS_LETTER_STEPS = { 0: 0, 1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 7: 4, 9: 5, 10: 6, 11: 6 };
+const PLAIN_SPELLINGS = new Set([...CHROMATIC_SHARPS, ...CHROMATIC_FLATS]);
+
+/**
+ * Name a slash chord's bass note from its root, the way guitar charts write it: the 3rd of D is
+ * F#, never Gb, whatever the key's accidentals. Falls back to the given spelling when the
+ * interval has no single answer or would need E#, B#, Cb, Fb, or a double sharp or flat.
+ */
+export function spellBass(root, bass) {
+  if (!(root in NOTE_TO_PITCH) || !(bass in NOTE_TO_PITCH)) return bass;
+  const interval = (NOTE_TO_PITCH[bass] - NOTE_TO_PITCH[root] + 12) % 12;
+  const steps = BASS_LETTER_STEPS[interval];
+  if (steps === undefined) return bass;
+  const letters = "CDEFGAB";
+  const letter = letters[(letters.indexOf(root[0]) + steps) % 7];
+  const match = [letter, letter + "#", letter + "b"].find(
+    (n) => PLAIN_SPELLINGS.has(n) && NOTE_TO_PITCH[n] === NOTE_TO_PITCH[bass]
+  );
+  return match || bass;
+}
+
+/** The same chord with its bass named from its root (D/Gb -> D/F#); anything else unchanged. */
+export function respellSlashChord(chordStr) {
+  const parsed = parseChord(chordStr);
+  if (!parsed || parsed.isNC || !parsed.bass) return chordStr;
+  const bass = spellBass(parsed.root, parsed.bass);
+  return bass === parsed.bass ? chordStr : parsed.root + parsed.quality + "/" + bass;
 }
 
 /**

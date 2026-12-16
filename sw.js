@@ -3,7 +3,7 @@
 // - Per-user Supabase REST cache that never caches anonymous reads and wipes on user switch/sign-out
 // - Pre-caches self-hosted fonts and ES modules so the app works offline at a gig
 
-const VERSION = "cb-v0.7.13";
+const VERSION = "cb-v0.7.14";
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 const META_KEY = "https://chordbook.local/__meta/owner";
@@ -31,6 +31,8 @@ const SHELL_FILES = [
   "js/send.js",
   "js/timing.js",
   "js/perform.js",
+  "js/pitch.js",
+  "js/tuner.js",
   "js/setlists.js",
   "js/song.js",
   "js/library.js",

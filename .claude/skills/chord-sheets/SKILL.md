@@ -63,6 +63,11 @@ working on a specific song.
 - Genre is broad: worship, country, rock, pop, stored in `layout_prefs.genre`.
 - The chord grammar is `isValidChordToken` (chord_net.ts, mirrored in js/chords.js). Use it
   everywhere. A second, stricter grammar once silently dropped lines with `6/9`, `Δ`, `-7`, or `mmaj7`.
+- Slash-chord basses are named from the root, never from the key's accidentals (`spellBass`,
+  `respellSlashChord` in js/chords.js; v0.7.14): D/F#, E/G#, A/C#, C/Bb, G/F#. Before, a song in or
+  rewritten to a flat key showed D/Gb. Tritones (C/F#) and #5/b6 (C/G#) keep their spelling. The
+  display respells stored sheets too; `Chords to Add/Chord Book - Respell Slash Chords.sql` fixes the
+  saved text (same rule, checked against the JS on 2,023 chords in PGlite).
 - Guitar chord diagrams (`js/chords.js`, `js/render.js`): keep `QUALITY_RE` synced with
   `isValidChordToken` (including acoustic `2`/`4`, power, and slash chords), keep `padLeft = 26` so
   barre labels (`4fr`, `10fr`) never clip on the left, and use dynamic 4–5 fret spans.
@@ -270,6 +275,8 @@ Run all of these before any deploy, and confirm each one printed its own count:
 - `edge_function_policy_test.py` (caps, logging, safety, prompt rules, paste-file sync, no automatic
   lookups)
 - `melody_test.py` (range math, trust, Bad fit, What's new)
+- `tuner_test.py` (pitch finder accuracy on every string with noise, automatic E → Eb → D switching,
+  locking, ticks, silence)
 - `import_layout_test.py` (needs Deno; type-checks the function and the paste copy, then placement and
   Track A checks)
 - `behaviour_test.py` and `render_fit_test.py` (headless Chrome: saving, Undo, Play, fitting, 360–430px
@@ -310,3 +317,21 @@ cache with it. Reinstall, use a fresh `DENO_DIR`, and rerun. A suite that printe
 - Test a reviewer's or another AI's claims against the code and data before agreeing. Several confident
   summaries (repair counts, "verified" ranges, "all songs in key") were wrong in the details.
 - Don't count other AIs' remembered numbers (keys, ranges) as facts.
+
+## 9. Tuner (More → Tuner, v0.7.14)
+
+- `js/pitch.js` is pure math: YIN pitch detection after a 1.2 kHz 4th-order low-pass (without the
+  filter, 10 dB of hiss gave up to 20 cents of error; with it, half a cent), and `createTuner`, which
+  follows the note played. A note switches only 65 cents past the old one, heard three times in a
+  row, so it never flickers at halfway. The string row follows the note's tuning: tune the low E down
+  and it becomes Eb with the half-step-down strings, then D in drop D. Tap a string to lock onto it.
+- `js/tuner.js` does the microphone and screen. It only listens: the microphone goes into an
+  AnalyserNode that is never connected to the speaker (the owner never wants it to make a sound; the
+  end-to-end test fails on any connection to the speaker). Voice processing (echo and noise cancelling,
+  auto volume) is off because it bends pitch. The AudioContext is made inside the tap (iPhone rule).
+  Closing it any way stops the microphone (a sheet close guard), and so does the app going to the
+  background. It keeps the screen awake while open.
+- Testing the screen: replace `getUserMedia` with an oscillator stream on `MediaStreamDestination`.
+  In WebKit, define it on `MediaDevices.prototype`, and keep a reference to any track you wrap, or
+  WebKit replaces the wrapper and the wrap is lost.
+

@@ -8,6 +8,7 @@ import { esc } from "./core.js";
 import {
   parseChord,
   transposeChord,
+  respellSlashChord,
   transposeKey,
   toNashville,
   getChordVoicing
@@ -116,7 +117,7 @@ export function formatDisplayChord(chordStr, { semitoneDelta = 0, targetKey = "G
   if (!parsed) return chordStr;
   const transposed = semitoneDelta !== 0 || accidentalPref !== "auto"
     ? transposeChord(chordStr, semitoneDelta, targetKey, accidentalPref)
-    : chordStr;
+    : respellSlashChord(chordStr);
   if (nashville) {
     return toNashville(transposed, targetKey);
   }

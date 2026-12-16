@@ -67,6 +67,24 @@ assert("F key uses flats (Bb)", transposeChord("G", 3, "F") === "Bb", transposeC
 assert("G key uses sharps (F#m)", transposeChord("Em", 2, "G") === "F#m", transposeChord("Em", 2, "G"));
 assert("D/F# transposed +2 in A is E/G#", transposeChord("D/F#", 2, "A") === "E/G#", transposeChord("D/F#", 2, "A"));
 
+// 4b. A slash chord's bass is named from its root, as guitar charts write it, in any key
+for (const [chord, steps, key, want] of [
+  ["C/E", 2, "F", "D/F#"], ["C/E", 2, "Bb", "D/F#"], ["C/E", 2, "D", "D/F#"],
+  ["G/B", 3, "Bb", "Bb/D"], ["D/F#", 2, "Eb", "E/G#"], ["G/B", -2, "F", "F/A"],
+  ["D/F#", -1, "Ab", "Db/F"], ["C/Bb", 2, "D", "D/C"], ["G/F#", 3, "Eb", "Bb/A"],
+  ["Am/G", 1, "Bb", "Bbm/Ab"], ["D/F#", 0, "Dm", "D/F#"]
+]) {{
+  const got = transposeChord(chord, steps, key);
+  assert(`${{chord}} ${{steps >= 0 ? "+" : ""}}${{steps}} in ${{key}} is ${{want}}`, got === want, got);
+}}
+for (const [chord, want] of [
+  ["D/Gb", "D/F#"], ["D7/Gb", "D7/F#"], ["E/Ab", "E/G#"], ["A/Db", "A/C#"], ["B/Eb", "B/D#"],
+  ["C/A#", "C/Bb"], ["Eb/G", "Eb/G"], ["D/F#", "D/F#"], ["C/F#", "C/F#"], ["C/G#", "C/G#"],
+  ["F#/A#", "F#/A#"], ["F#/Bb", "F#/A#"], ["F#/F", "F#/F"], ["G", "G"], ["N.C.", "N.C."]
+]) {{
+  assert(`respell ${{chord}} -> ${{want}}`, respellSlashChord(chord) === want, respellSlashChord(chord));
+}}
+
 // 5. Capo math & suggestions
 assert("Bb sounding with capo 3 plays G shapes", capoShapesKey("Bb", 3) === "G", capoShapesKey("Bb", 3));
 assert("G shapes with capo 2 sounds in A", soundingKeyFromShapes("G", 2) === "A", soundingKeyFromShapes("G", 2));

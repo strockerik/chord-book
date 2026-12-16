@@ -41,6 +41,7 @@ import { renderAndFitSong, scaleLetterPagesToViewport } from "./fit.js";
 import { getIdealVocalRangeRecommendations } from "./analytics.js";
 import { getDeviceProfile } from "./device.js";
 import { openPerformanceMode } from "./perform.js";
+import { initTuner, openTuner } from "./tuner.js";
 import { printCurrentSheet, downloadSelfContainedSongHTML } from "./send.js";
 import { runAiChordAlignmentCheck, lookUpMelodyRanges, requestSheetFix } from "./ai.js";
 import {
@@ -382,6 +383,13 @@ export function initSongController({ onSaveSong, onDeleteSong, getLibrarySongs }
   // Fix this song: a plain-words report goes to the AI; the change is shown before it's saved.
   initSheetFix();
   initBackToTop();
+
+  // Tuner: starts in this song's tuning, then follows whatever note is played.
+  initTuner();
+  document.getElementById("open-tuner-btn")?.addEventListener("click", () => {
+    closeSheet("song-more-modal");
+    openTuner(getTuning(viewState.tuning).id, document.getElementById("toggle-more-controls-btn"));
+  });
 
   // Print / Export PDF & Standalone HTML
   document.getElementById("print-sheet-btn")?.addEventListener("click", () => {
