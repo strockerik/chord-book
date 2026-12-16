@@ -91,6 +91,44 @@ assert("silence gives no pitch", detectPitch(new Float32Array(4096), 48000) === 
   assert("noise alone gives no pitch", detectPitch(hiss, 48000) === null);
 }}
 
+// 3b. Phone mic: a soft low string with its fundamental cut by the mic, in room noise
+function phoneMic(freq, sr, {{ rms = 0.004, room = 0.0006, n = 4096 }} = {{}}) {{
+  const hp = (f) => {{ const r = (f / 150) ** 2; return r / Math.sqrt(1 + r * r); }};
+  const harm = [1, 0.8, 0.6, 0.45, 0.3, 0.2].map((a, k) => a * hp(freq * (k + 1)));
+  const norm = Math.sqrt(harm.reduce((t, a) => t + a * a / 2, 0));
+  const buf = new Float32Array(n);
+  const phase = rand() * 6.28;
+  for (let i = 0; i < n; i++) {{
+    let v = 0;
+    harm.forEach((a, k) => {{ v += a * Math.sin(2 * Math.PI * freq * (k + 1) * i / sr + phase * (k + 1)); }});
+    buf[i] = rms * v / norm + room * 1.7 * (rand() * 2 - 1);
+  }}
+  return buf;
+}}
+{{
+  const gate = createLevelGate();
+  let g;
+  for (let i = 0; i < 20; i++) g = gate.next(rmsOf(phoneMic(100, 48000, {{ rms: 0, room: 0.0006 }})));
+  assert("level gate settles at twice the room noise", g > 0.001 && g < 0.0014, g);
+  for (let i = 0; i < 20; i++) g = gate.next(0.02);
+  assert("a ringing string barely raises it", g < 0.0015, g);
+  for (const midi of [38, 40, 45]) {{
+    const want = midiToFreq(midi) * Math.pow(2, -8 / 1200);
+    const buf = phoneMic(want, 48000);
+    const r = detectPitch(buf, 48000, {{ minRms: g }});
+    assert(`soft ${{noteName(midi)}}${{noteOctave(midi)}} through a phone mic is heard, within 2 cents`, r && Math.abs(centsOff(r.freq, want)) < 2, r && r.freq);
+    assert(`the old fixed level (0.006) missed it`, detectPitch(buf, 48000, {{ minRms: 0.006 }}) === null);
+  }}
+  // A loud room: the gate rises with it, and noise alone gives nothing
+  const loud = createLevelGate();
+  let hits = 0;
+  for (let i = 0; i < 40; i++) {{
+    const buf = phoneMic(100, 48000, {{ rms: 0, room: 0.002 }});
+    if (detectPitch(buf, 48000, {{ minRms: loud.next(rmsOf(buf)) }})) hits++;
+  }}
+  assert("a noisy room alone gives no readings", hits === 0, hits);
+}}
+
 // 4. The tracker
 const at = (midi, cents) => ({{ freq: midiToFreq(midi) * Math.pow(2, cents / 1200) }});
 let now = 0;

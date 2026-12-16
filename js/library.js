@@ -541,6 +541,10 @@ export function renderLibrarySidebar() {
       if (song) {
         openSongView(song);
         renderLibrarySidebar();
+        // A sideways phone tucks the list away again once a song is picked.
+        if (isSideBySide() && isShortScreen() && !document.body.classList.contains("song-list-hidden")) {
+          setSongListHidden(true);
+        }
       }
     });
   });
@@ -658,6 +662,19 @@ async function bootApp() {
     const cur = getActiveSong();
     if (cur) openSongView(cur);
     toast(`Switched layout to ${profile.label}`);
+  });
+
+  // Song list beside the sheet: show or hide it.
+  applySongListHidden(songListHiddenPref());
+  let wasShort = isShortScreen();
+  window.addEventListener("resize", () => {
+    if (isShortScreen() !== wasShort) {
+      wasShort = isShortScreen();
+      applySongListHidden(songListHiddenPref());
+    }
+  });
+  document.getElementById("toggle-song-list-btn")?.addEventListener("click", () => {
+    setSongListHidden(!document.body.classList.contains("song-list-hidden"));
   });
 
   // Mobile Library Drawer Toggle
@@ -1071,3 +1088,47 @@ async function initAuthAndLoadData() {
 }
 
 document.addEventListener("DOMContentLoaded", bootApp);
+
+// ============================================================================
+// Song list beside the sheet (screens wider than 860px, including a sideways phone)
+// ============================================================================
+// Hidden, the chords get the whole width. A sideways phone (a short screen) starts with the list
+// hidden; a computer or iPad starts with it shown. Each remembers the player's own choice.
+function isSideBySide() {
+  return window.innerWidth > 860;
+}
+
+// A sideways phone: a touch screen less than 500px tall. A short desktop window doesn't count.
+function isShortScreen() {
+  const touch = window.matchMedia?.("(hover: none) and (pointer: coarse)").matches;
+  return !!touch && window.innerHeight <= 500;
+}
+
+function songListPrefKey() {
+  return isShortScreen() ? "song_list_hidden_short" : "song_list_hidden_tall";
+}
+
+function songListHiddenPref() {
+  return !!loadLocal(songListPrefKey(), isShortScreen());
+}
+
+function applySongListHidden(hidden) {
+  document.body.classList.toggle("song-list-hidden", hidden);
+  const btn = document.getElementById("toggle-song-list-btn");
+  if (btn) {
+    const label = hidden ? "Show song list" : "Hide song list";
+    btn.setAttribute("aria-expanded", hidden ? "false" : "true");
+    btn.setAttribute("aria-label", label);
+    btn.title = label;
+    btn.classList.toggle("is-list-hidden", hidden);
+  }
+}
+
+function setSongListHidden(hidden) {
+  saveLocal(songListPrefKey(), hidden);
+  applySongListHidden(hidden);
+  // The sheet just changed width: lay it out again for the new space.
+  const cur = getActiveSong();
+  if (cur) openSongView(cur);
+  window.dispatchEvent(new Event("resize"));
+}

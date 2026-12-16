@@ -2043,7 +2043,7 @@ body[data-device="phone"] .toast-bar {
 .toolbar-key, .toolbar-capo, .toolbar-actions { display: inline-flex; align-items: center; gap: 4px; }
 .toolbar-capo { gap: 8px; }
 .tabs-toggle-btn { min-height: 44px; white-space: nowrap; }
-.tabs-toggle-btn.is-active { background: var(--paper-soft); }
+.tabs-toggle-btn.is-active { background: var(--paper-soft); color: var(--ink); border-color: var(--line); }
 .tabs-toggle-btn .label-short { display: none; }
 /* A count beside a chord-only line: "D  G  ×2" */
 .repeat-mark { align-self: flex-end; margin-left: 0.4em; font-weight: 700; color: var(--faint, #6b7280); font-size: 0.9em; }
@@ -2611,3 +2611,20 @@ body.no-song .back-to-top-btn, body.in-perform-mode .back-to-top-btn { display: 
 .account-keys-text strong { font-size: 1rem; }
 .account-keys-text span { color: var(--faint); font-size: 0.85rem; }
 .account-keys-chevron { color: var(--faint); font-size: 1.5rem; line-height: 1; }
+
+/* Song list beside the sheet: a button hides it so the chords get the whole width */
+.song-list-toggle { display: none; }
+@media screen and (min-width: 861px) {
+  .song-list-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; }
+  .song-list-toggle.is-list-hidden { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-soft); }
+  body.song-list-hidden .workspace-grid { grid-template-columns: minmax(0, 1fr); }
+  body.song-list-hidden .library-pane { display: none; }
+}
+
+/* Sideways phones: keep everything clear of the camera cutout and rounded corners */
+@supports (padding: env(safe-area-inset-left)) {
+  body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  .back-to-top-btn { right: calc(20px + env(safe-area-inset-right)); }
+  .perform-overlay { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  .tuner-panel { padding-left: max(20px, env(safe-area-inset-left)); padding-right: max(20px, env(safe-area-inset-right)); }
+}

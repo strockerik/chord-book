@@ -44,7 +44,7 @@ export function noteOctave(midi) {
  * fundamental even when its overtones are louder. Returns null for silence or no clear pitch.
  *   buf: Float32Array of samples (4096 at 44.1 or 48 kHz covers a low D at 73 Hz many times over)
  */
-export function detectPitch(input, sampleRate, { minFreq = 60, maxFreq = 1100, threshold = 0.15, minRms = 0.006, lowpassHz = 1200 } = {}) {
+export function detectPitch(input, sampleRate, { minFreq = 60, maxFreq = 1100, threshold = 0.15, minRms = 0.0005, lowpassHz = 1200, maxAperiodicity = 0.3 } = {}) {
   let sumSq = 0;
   for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
   const rms = Math.sqrt(sumSq / input.length);
@@ -86,7 +86,7 @@ export function detectPitch(input, sampleRate, { minFreq = 60, maxFreq = 1100, t
     // No dip under the threshold: take the deepest one, if it's clear enough.
     let best = tauMin;
     for (let t = tauMin + 1; t <= tauMax; t++) if (cmnd[t] < cmnd[best]) best = t;
-    if (cmnd[best] > 0.3) return null;
+    if (cmnd[best] > maxAperiodicity) return null;
     tau = best;
   }
 
@@ -125,6 +125,31 @@ function lowpass(input, sampleRate, cutoff) {
   }
   const settle = Math.min(Math.floor(sampleRate / 200), data.length >> 3);
   return data.subarray(settle);
+}
+
+/** Loudness of a slice (root mean square). */
+export function rmsOf(buf) {
+  let sumSq = 0;
+  for (let i = 0; i < buf.length; i++) sumSq += buf[i] * buf[i];
+  return Math.sqrt(sumSq / buf.length);
+}
+
+/**
+ * How loud a slice must be to count, set from the room. It follows the quietest recent sound
+ * (the room's background noise) and asks for twice that, so a soft low string through a phone
+ * mic is heard in a quiet room without noise moving the needle in a loud one. Measured on
+ * simulated phone-mic plucks: twice the room never showed a wrong reading at three noise levels,
+ * where the old fixed level (0.006) missed soft plucks entirely.
+ */
+export function createLevelGate({ min = 0.0005, factor = 2, risePerReading = 1.005 } = {}) {
+  let floor = null;
+  return {
+    next(level) {
+      // Drops at once to a quieter sound; creeps up slowly (doubles in about 7 s of readings).
+      floor = floor === null || level < floor ? level : floor * risePerReading;
+      return Math.max(min, factor * floor);
+    }
+  };
 }
 
 function median(values) {

@@ -3,6 +3,11 @@
 // in js/core.js (testing-skills/melody_test.py checks it). Add a line here with every release.
 
 export const REVISIONS = [
+  { version: "0.7.16", date: "2026-12-15", notes: [
+    "With your phone sideways, the song list hides so the chords and tab use the whole width. The new button at the left of the song bar shows or hides it on any wide screen.",
+    "The tuner hears soft and low strings much better: it listens for anything just above your room’s background noise.",
+    "The Tabs button stays readable while tabs are hidden."
+  ] },
   { version: "0.7.15", date: "2026-12-15", notes: [
     "Tuner moved to the top bar, so it’s one tap from anywhere. My Keys is now at the top of You."
   ] },

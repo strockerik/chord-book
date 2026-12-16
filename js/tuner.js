@@ -4,11 +4,12 @@
 // The math (pitch, notes, automatic E → Eb switching) is in js/pitch.js.
 
 import { openSheet, setSheetCloseGuard } from "./core.js";
-import { detectPitch, createTuner } from "./pitch.js";
+import { detectPitch, createTuner, createLevelGate, rmsOf } from "./pitch.js";
 
 const DETECT_EVERY_MS = 50;
 let audio = null;          // { ctx, stream, analyser, buf } while listening
 let tuner = null;
+let levelGate = null;    // how loud a sound must be, set from the room's background noise
 let view = null;
 let raf = 0;
 let lastDetect = 0;
@@ -77,6 +78,7 @@ function startListening() {
     source.connect(analyser);           // listen only: nothing goes to the speaker
     session.analyser = analyser;
     session.buf = new Float32Array(analyser.fftSize);
+    levelGate = createLevelGate();
     session.ctx.resume?.().catch(() => {});
     keepScreenOn();
     lastDetect = 0;
@@ -112,7 +114,8 @@ function loop(ts) {
   if (ts - lastDetect >= DETECT_EVERY_MS) {
     lastDetect = ts;
     audio.analyser.getFloatTimeDomainData(audio.buf);
-    view = tuner.update(detectPitch(audio.buf, audio.ctx.sampleRate), ts);
+    const minRms = levelGate.next(rmsOf(audio.buf));
+    view = tuner.update(detectPitch(audio.buf, audio.ctx.sampleRate, { minRms }), ts);
     render(view);
   }
   const target = view?.heard ? view.cents : 0;

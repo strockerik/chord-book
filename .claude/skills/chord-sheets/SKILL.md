@@ -331,7 +331,23 @@ cache with it. Reinstall, use a fresh `DENO_DIR`, and rerun. A suite that printe
   auto volume) is off because it bends pitch. The AudioContext is made inside the tap (iPhone rule).
   Closing it any way stops the microphone (a sheet close guard), and so does the app going to the
   background. It keeps the screen awake while open.
+- Loudness gate (v0.7.16): `createLevelGate` follows the room's background noise and asks for twice
+  it (never under 0.0005 RMS). The first fixed gate (0.006) never heard a soft pluck through a phone
+  mic, whose low-cut weakens low strings; the owner reported the low strings as hard to pick up. Room
+  noise alone gives no readings because YIN's clarity check rejects it, so the gate can sit low. A
+  fixed 0.0015 gate made the needle jumpy in a noisy room; a longer window (8192) didn't help.
 - Testing the screen: replace `getUserMedia` with an oscillator stream on `MediaStreamDestination`.
   In WebKit, define it on `MediaDevices.prototype`, and keep a reference to any track you wrap, or
   WebKit replaces the wrapper and the wrap is lost.
+
+## 12. Layout on wide screens
+
+- Above 860px the song list sits beside the sheet; `#toggle-song-list-btn` (left of the song bar)
+  hides it so chords and tab use the whole width (`body.song-list-hidden`). A sideways phone (touch
+  screen under 500px tall) starts hidden and tucks the list away after a pick; computers start shown.
+  Each remembers its own choice. A short desktop window is not a sideways phone (render_fit_test runs
+  in a 420px frame).
+- `viewport-fit=cover`: keep content clear of the side cutout with `env(safe-area-inset-left/right)`.
+- A button style that sets `.is-active` colors must set text and background together: the Tabs
+  button once kept white text on a light background while tabs were hidden.
 
