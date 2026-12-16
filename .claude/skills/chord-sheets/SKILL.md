@@ -318,7 +318,7 @@ cache with it. Reinstall, use a fresh `DENO_DIR`, and rerun. A suite that printe
   summaries (repair counts, "verified" ranges, "all songs in key") were wrong in the details.
 - Don't count other AIs' remembered numbers (keys, ranges) as facts.
 
-## 9. Tuner (top bar since v0.7.15; under More in v0.7.14)
+## 10. Tuner (top bar since v0.7.15; under More in v0.7.14)
 
 - `js/pitch.js` is pure math: YIN pitch detection after a 1.2 kHz 4th-order low-pass (without the
   filter, 10 dB of hiss gave up to 20 cents of error; with it, half a cent), and `createTuner`, which
