@@ -821,7 +821,9 @@ async function bootApp() {
       });
     };
     renderAnalyticsModal();
-    openSheet("analytics-modal", e.currentTarget);
+    // My Keys lives in the You sheet: swap one sheet for the other, and come back to You's button.
+    closeSheet("account-modal");
+    openSheet("analytics-modal", document.getElementById("nav-account-btn") || e.currentTarget);
   });
 
   document.getElementById("nav-setlists-btn")?.addEventListener("click", async (e) => {

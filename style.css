@@ -2596,3 +2596,18 @@ body.no-song .back-to-top-btn, body.in-perform-mode .back-to-top-btn { display: 
 @media (prefers-reduced-motion: reduce) {
   .tuner-note #tuner-note, #tuner-needle line { transition: none; }
 }
+
+/* My Keys, at the top of the You sheet */
+.account-keys-btn {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; min-height: 56px; margin: 0 0 16px; padding: 10px 14px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--card); color: var(--ink);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.account-keys-btn:hover, .account-keys-btn:focus-visible { background: var(--chip); }
+.account-keys-icon { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 20px; background: var(--accent-soft); color: var(--accent); }
+.account-keys-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.account-keys-text strong { font-size: 1rem; }
+.account-keys-text span { color: var(--faint); font-size: 0.85rem; }
+.account-keys-chevron { color: var(--faint); font-size: 1.5rem; line-height: 1; }

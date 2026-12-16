@@ -52,9 +52,9 @@
           <span class="header-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></span>
           <span class="header-caption">Set Lists</span>
         </button>
-        <button type="button" class="header-icon-btn" id="nav-analytics-btn">
-          <span class="header-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg></span>
-          <span class="header-caption">My Keys</span>
+        <button type="button" class="header-icon-btn" id="nav-tuner-btn">
+          <span class="header-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v7a3 3 0 0 0 6 0V3M12 13v8"/></svg></span>
+          <span class="header-caption">Tuner</span>
         </button>
         <button type="button" class="header-icon-btn" id="nav-account-btn">
           <span class="header-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5c.9-3.7 3.6-5.5 7-5.5s6.1 1.8 7 5.5"/></svg></span>
@@ -144,7 +144,6 @@
       <div id="song-smart-advisor" class="smart-advisor-banner" hidden></div>
 
       <div class="more-actions">
-        <button type="button" class="ghost-btn" id="open-tuner-btn">Tuner</button>
         <button type="button" class="ghost-btn" id="edit-song-btn">Edit song</button>
         <button type="button" class="ghost-btn" id="toggle-align-mode-btn" aria-pressed="false">Adjust chords &amp; notes</button>
         <button type="button" class="ghost-btn" id="print-sheet-btn">Print / PDF</button>
@@ -536,6 +535,12 @@
         <button type="button" class="sheet-close-btn" data-close-sheet="account-modal" aria-label="Close account sheet">×</button>
       </div>
       <div class="account-body">
+        <button type="button" class="account-keys-btn" id="nav-analytics-btn">
+          <span class="account-keys-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg></span>
+          <span class="account-keys-text"><strong>My Keys</strong><span>Your vocal range, and songs to move to a better key</span></span>
+          <span class="account-keys-chevron" aria-hidden="true">›</span>
+        </button>
+
         <p class="field-label">Your songs</p>
         <p id="account-user-email" class="account-email-box">Saved on this device</p>
         <p class="cloud-off-note">You’re not signed in, so these songs live in this browser only.</p>
@@ -555,7 +560,7 @@
           <option value="desktop">Desktop</option>
         </select>
 
-        <p class="account-version">Chord Book <button type="button" class="link-btn version-link" id="app-version-pill" title="What’s new">v0.7.14</button> · <span id="device-mode-badge">Desktop</span></p>
+        <p class="account-version">Chord Book <button type="button" class="link-btn version-link" id="app-version-pill" title="What’s new">v0.7.15</button> · <span id="device-mode-badge">Desktop</span></p>
       </div>
     </div>
   </div>

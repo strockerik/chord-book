@@ -3,6 +3,9 @@
 // in js/core.js (testing-skills/melody_test.py checks it). Add a line here with every release.
 
 export const REVISIONS = [
+  { version: "0.7.15", date: "2026-12-15", notes: [
+    "Tuner moved to the top bar, so it’s one tap from anywhere. My Keys is now at the top of You."
+  ] },
   { version: "0.7.14", date: "2026-12-15", notes: [
     "New: Tuner (under More). It listens through the microphone, never makes a sound, and follows the note you play: tune the low E down past halfway and it becomes Eb, with the strings shown for half step down (or drop D).",
     "Slash chords are named the way guitar charts write them: D/F#, never D/Gb, in every key."

@@ -384,11 +384,10 @@ export function initSongController({ onSaveSong, onDeleteSong, getLibrarySongs }
   initSheetFix();
   initBackToTop();
 
-  // Tuner: starts in this song's tuning, then follows whatever note is played.
+  // Tuner (top bar): starts in the open song's tuning, then follows whatever note is played.
   initTuner();
-  document.getElementById("open-tuner-btn")?.addEventListener("click", () => {
-    closeSheet("song-more-modal");
-    openTuner(getTuning(viewState.tuning).id, document.getElementById("toggle-more-controls-btn"));
+  document.getElementById("nav-tuner-btn")?.addEventListener("click", (e) => {
+    openTuner(activeSong ? getTuning(viewState.tuning).id : "standard", e.currentTarget);
   });
 
   // Print / Export PDF & Standalone HTML

@@ -1,4 +1,4 @@
-// Tuner screen (js/tuner.js): More → Tuner. Listens to the phone's microphone and shows how far
+// Tuner screen (js/tuner.js): the Tuner button in the top bar. Listens to the phone's microphone and shows how far
 // the string being played is from its note. It only listens: it never plays a sound. The
 // microphone goes into a measuring node that is never connected to the speaker.
 // The math (pitch, notes, automatic E → Eb switching) is in js/pitch.js.
