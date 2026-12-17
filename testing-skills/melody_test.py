@@ -227,6 +227,39 @@ const afterHand = { ...handNotes, key: "Am", layout_prefs: { melody: m.melodyAft
 ok("Fixing the key keeps notes you set on this sheet by hand",
    m.sungRange(afterHand).low === 50 && m.sungRange(afterHand).high === 62, JSON.stringify(m.sungRange(afterHand)));
 
+// One Sweet spot score, 1–5★ (v0.7.17). Old Range marks still count until the song is rated.
+ok("Stars are the Sweet spot score", m.sweetSpot({ vocal_rating: 3 }) === 3 && m.sweetSpot({ vocal_rating: 3, vocal_comfort: "sweet_spot" }) === 3);
+ok("An old Sweet spot mark counts as 5★, an old Too low or High stretch as 2★",
+   m.sweetSpot({ vocal_comfort: "sweet_spot" }) === 5 && m.sweetSpot({ vocal_comfort: "too_low" }) === 2
+   && m.sweetSpot({ vocal_comfort: "high_stretch" }) === 2 && m.sweetSpot({}) === null && m.sweetSpot({ vocal_rating: 0 }) === null);
+ok("2★ and below is hard to sing", m.ratedHard({ vocal_rating: 2 }) && !m.ratedHard({ vocal_rating: 3 }) && !m.ratedHard({}));
+const twoStarHigh = { ...lib[2], vocal_comfort: null, vocal_rating: 2 };
+const rTwo = m.deriveVocalRange([lib[0], lib[1], twoStarHigh]);
+ok("A 2★ song reaching past your good songs marks the stretch", rTwo && rTwo.stretchHigh === 70 && rTwo.stretchLow == null, JSON.stringify(rTwo));
+const recTwo = a.getIdealVocalRangeRecommendations(twoStarHigh, [lib[0], lib[1], twoStarHigh]);
+ok("A 2★ song whose notes run high gets a lower key", recTwo.felt && recTwo.pureTranspose?.semitoneShiftFromCurrent < 0, JSON.stringify(recTwo.felt));
+const rateLib = [
+  { id: "r1", title: "Bravo", artist: "Zed", key: "G", chordpro: sheet("G"), vocal_rating: 4, layout_prefs: { melody: { low: 47, high: 64, key: "G", source: "you" } } },
+  { id: "r2", title: "alpha", artist: "Yan", key: "E", chordpro: sheet("E"), layout_prefs: {} },
+  { id: "r3", title: "Charlie", artist: "Xu", key: "C", chordpro: sheet("C"), vocal_comfort: "too_low", layout_prefs: { melody: { low: 40, high: 55, key: "C", source: "ai" } } },
+  { id: "r4", title: "Delta", artist: "Wu", key: "A", chordpro: sheet("A"), vocal_rating: 5, layout_prefs: {} }
+];
+const order = (sort) => a.sortSongsForRating(rateLib, sort).rows.map((r) => r.song.id).join();
+ok("The table sorts by song name, ignoring capitals", order({ by: "title", dir: 1 }) === "r2,r1,r3,r4", order({ by: "title", dir: 1 }));
+ok("Sweet spot sorts high to low first, unrated last", order({ by: "stars" }) === "r4,r1,r3,r2", order({ by: "stars" }));
+ok("Sweet spot low to high puts the songs still to rate first", order({ by: "stars", dir: 1 }) === "r2,r3,r1,r4", order({ by: "stars", dir: 1 }));
+ok("Range sorts by the highest note, songs with no range last", order({ by: "range" }) === "r1,r3,r2,r4" && order({ by: "range", dir: 1 }) === "r3,r1,r2,r4", order({ by: "range" }) + " / " + order({ by: "range", dir: 1 }));
+ok("Sings in sorts by key from C", order({ by: "key" }) === "r3,r2,r1,r4", order({ by: "key" }));
+const ratePage = a.renderAnalyticsDashboardHTML(rateLib, { tab: "songs", sort: { by: "title", dir: 1 } });
+ok("Rate songs lists every song with five stars each",
+   (ratePage.match(/data-rate-row=/g) || []).length === 4 && (ratePage.match(/class="rate-star[ "]/g) || []).length === 20);
+ok("The chosen star is pressed and the ones below it are lit",
+   /data-rate="4" data-rate-song="r1" aria-pressed="true"/.test(ratePage.replace(/\s+/g, " ")) && (ratePage.match(/rate-star is-on/g) || []).length === 4 + 2 + 5);
+ok("Rate songs counts what's rated, and marks AI-estimate ranges", ratePage.includes("3 of 4 songs rated") && ratePage.includes("~E2–G3"), ratePage.match(/rate-count[^<]*<|~[^<]*/g));
+ok("The sorted column says which way it's sorted", /aria-sort="ascending">\s*<button type="button" class="rate-sort is-sorted" data-sort="title"/.test(ratePage));
+ok("My Keys has a Rate songs view and a Range & keys view",
+   ratePage.includes('data-keys-tab="songs" aria-pressed="true"') && a.renderAnalyticsDashboardHTML(rateLib).includes('data-keys-tab="keys" aria-pressed="true"'));
+
 document.getElementById("out").textContent = JSON.stringify(results);
 """
 

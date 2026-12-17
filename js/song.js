@@ -62,7 +62,8 @@ import {
   rangeFromOriginal,
   canonicalKey,
   rangeStatus,
-  replaceRangeQuestion
+  replaceRangeQuestion,
+  sweetSpot
 } from "./melody.js";
 
 let activeSong = null;
@@ -102,6 +103,18 @@ export function getViewState() {
 }
 
 /** A melody range found in the background reaches the open song, so its next save keeps it. */
+/** A Sweet spot rating set in My Keys, applied to the open song so its next save keeps it. */
+export function applyRatingToOpenSong(songId, rating) {
+  if (!activeSong || activeSong.id !== songId) return false;
+  activeSong = { ...activeSong, vocal_rating: rating, vocal_comfort: null };
+  viewState.vocalRating = rating;
+  viewState.vocalComfort = null;
+  const ratingSelect = document.getElementById("vocal-rating-select");
+  if (ratingSelect) ratingSelect.value = rating == null ? "" : String(rating);
+  refreshSongToolbar();
+  return true;
+}
+
 export function applyMelodyToOpenSong(songId, melody) {
   if (!activeSong || activeSong.id !== songId) return false;
   activeSong = { ...activeSong, layout_prefs: { ...(activeSong.layout_prefs || {}), melody } };
@@ -241,15 +254,10 @@ export function initSongController({ onSaveSong, onDeleteSong, getLibrarySongs }
     });
   }
 
-  // Vocal Comfort & Rating controls on the song bar
-  document.getElementById("vocal-comfort-select")?.addEventListener("change", (e) => {
-    viewState.vocalComfort = e.target.value || null;
-    viewState.isDirty = true;
-    refreshSongToolbar();
-  });
-
+  // Sweet spot: one 1–5★ score for how the song feels to sing (it replaces the old Range marks).
   document.getElementById("vocal-rating-select")?.addEventListener("change", (e) => {
     viewState.vocalRating = parseInt(e.target.value, 10) || null;
+    viewState.vocalComfort = null;
     viewState.isDirty = true;
     refreshSongToolbar();
   });
@@ -671,7 +679,7 @@ export function openSongView(song, { discardPending = false } = {}) {
     nashville: false,
     leftHanded: !!prefs.left_handed,
     tuning: song.tuning || parsed.meta.tuning || "E A D G B E",
-    vocalRating: song.vocal_rating ?? null,
+    vocalRating: sweetSpot(song),
     vocalComfort: song.vocal_comfort ?? null,
     melody: prefs.melody || null,
     sidebarNotes: JSON.parse(JSON.stringify(prefs.sidebar_notes || {})),
@@ -791,9 +799,6 @@ function refreshSongToolbar(fitInfo = null) {
 
   const accSelect = document.getElementById("accidental-select");
   if (accSelect) accSelect.value = viewState.accidentalPref;
-
-  const comfortSelect = document.getElementById("vocal-comfort-select");
-  if (comfortSelect) comfortSelect.value = viewState.vocalComfort ?? "";
 
   const ratingSelect = document.getElementById("vocal-rating-select");
   if (ratingSelect) ratingSelect.value = viewState.vocalRating == null ? "" : String(viewState.vocalRating);

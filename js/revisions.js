@@ -3,6 +3,11 @@
 // in js/core.js (testing-skills/melody_test.py checks it). Add a line here with every release.
 
 export const REVISIONS = [
+  { version: "0.7.17", date: "2026-12-16", notes: [
+    "My Keys opens on Rate songs: every song in one table, sortable by song, key, range, or Sweet spot. Tap the stars to rate each one.",
+    "Tap a song in the table to pop up its chords over the list. Sing it, rate it, then tap → for the next song.",
+    "One score for how a song feels to sing: Sweet spot, 1 to 5 stars. It replaces the separate Range and Rating. Songs marked Sweet spot count as 5★, and Too low or High stretch as 2★, until you rate them."
+  ] },
   { version: "0.7.16", date: "2026-12-15", notes: [
     "With your phone sideways, the song list hides so the chords and tab use the whole width. The new button at the left of the song bar shows or hides it on any wide screen.",
     "The tuner hears soft and low strings much better: it listens for anything just above your room’s background noise.",

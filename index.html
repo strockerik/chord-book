@@ -185,27 +185,16 @@
         <label class="more-label" for="song-tuning-select">Guitar tuning</label>
         <select id="song-tuning-select" class="input-select small-select"></select>
       </div>
-      <div class="more-pair">
       <div class="more-row">
-        <label class="more-label" for="vocal-comfort-select">Range</label>
-        <select id="vocal-comfort-select" class="input-select small-select">
-          <option value="">Not rated</option>
-          <option value="sweet_spot">Sweet spot</option>
-          <option value="too_low">Too low</option>
-          <option value="high_stretch">High stretch</option>
-        </select>
-      </div>
-      <div class="more-row">
-        <label class="more-label" for="vocal-rating-select">Rating</label>
+        <label class="more-label" for="vocal-rating-select">Sweet spot</label>
         <select id="vocal-rating-select" class="input-select small-select">
           <option value="">Not rated</option>
-          <option value="5">5★ Money key</option>
-          <option value="4">4★ Good fit</option>
+          <option value="5">5★ Right in it</option>
+          <option value="4">4★ Good</option>
           <option value="3">3★ Okay</option>
-          <option value="2">2★ Tough</option>
+          <option value="2">2★ Hard</option>
           <option value="1">1★ Wrong key</option>
         </select>
-      </div>
       </div>
       <div class="more-row melody-row">
         <span class="more-label" id="melody-label">Melody</span>
@@ -395,6 +384,29 @@
     </div>
   </div>
 
+  <!-- A song's chords over My Keys, to sing it and rate it without leaving the list. -->
+  <div id="song-peek-modal" class="modal-sheet song-peek-sheet no-print" role="dialog" aria-modal="true" aria-labelledby="peek-title" hidden>
+    <div class="sheet-panel is-wide peek-panel">
+      <div class="sheet-panel-header peek-header">
+        <div class="peek-heading">
+          <h3 id="peek-title" class="sheet-panel-title"></h3>
+          <p id="peek-meta" class="peek-meta"></p>
+        </div>
+        <button type="button" class="ghost-btn small-btn" id="peek-open-btn">Open song</button>
+        <button type="button" class="sheet-close-btn" data-close-sheet="song-peek-modal" aria-label="Back to My Keys">×</button>
+      </div>
+      <div id="peek-body" class="sheet-body-scroll peek-body" tabindex="-1"></div>
+      <div class="peek-footer">
+        <button type="button" class="ghost-btn peek-nav" id="peek-prev" aria-label="Previous song">←</button>
+        <div class="peek-rate">
+          <span class="peek-rate-label" id="peek-rate-label">Sweet spot</span>
+          <div class="rate-stars" id="peek-stars" role="group" aria-labelledby="peek-rate-label"></div>
+        </div>
+        <button type="button" class="ghost-btn peek-nav" id="peek-next" aria-label="Next song">→</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ========================================================================
        Modal Sheet 4: Song Editor (ChordPro + Metadata)
        ======================================================================== -->
@@ -563,7 +575,7 @@
           <option value="desktop">Desktop</option>
         </select>
 
-        <p class="account-version">Chord Book <button type="button" class="link-btn version-link" id="app-version-pill" title="What’s new">v0.7.16</button> · <span id="device-mode-badge">Desktop</span></p>
+        <p class="account-version">Chord Book <button type="button" class="link-btn version-link" id="app-version-pill" title="What’s new">v0.7.17</button> · <span id="device-mode-badge">Desktop</span></p>
       </div>
     </div>
   </div>

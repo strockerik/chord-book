@@ -2628,3 +2628,95 @@ body.no-song .back-to-top-btn, body.in-perform-mode .back-to-top-btn { display: 
   .perform-overlay { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
   .tuner-panel { padding-left: max(20px, env(safe-area-inset-left)); padding-right: max(20px, env(safe-area-inset-right)); }
 }
+
+/* ============================================================================
+   My Keys: two views, the Rate songs table, and the song pop-up (v0.7.17)
+   ============================================================================ */
+.keys-tabs { display: flex; gap: 4px; padding: 4px; margin: 0 0 14px; background: var(--chip); border-radius: 10px; }
+.keys-tab {
+  flex: 1; min-height: 44px; border: none; border-radius: 8px; background: transparent;
+  font: 600 0.95rem var(--font-body); color: var(--faint); cursor: pointer;
+}
+.keys-tab[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(42, 37, 32, 0.12); }
+.keys-tab:focus-visible, .rate-sort:focus-visible, .rate-star:focus-visible, .rate-song-title:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+
+.rate-count { margin: 0 0 8px; font-size: 0.9rem; font-weight: 600; color: var(--ink); }
+.rate-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.rate-table thead th {
+  position: sticky; top: -1px; z-index: 1; background: var(--card);
+  text-align: left; border-bottom: 2px solid var(--line); padding: 0;
+}
+.rate-sort {
+  display: inline-flex; align-items: center; gap: 3px; width: 100%; min-height: 44px; padding: 0 6px;
+  border: none; background: none; font: 700 0.78rem var(--font-body); letter-spacing: 0.04em;
+  text-transform: uppercase; color: var(--faint); cursor: pointer; text-align: left; white-space: nowrap;
+}
+.rate-sort.is-sorted { color: var(--accent); }
+.rate-sort-arrow { font-size: 0.7rem; min-width: 0.8em; }
+.rate-table tbody tr { border-bottom: 1px solid var(--line); }
+.rate-table td, .rate-table tbody th { padding: 6px; vertical-align: middle; text-align: left; font-weight: 400; }
+.rate-song { min-width: 0; width: 100%; }
+.rate-song-title {
+  display: block; padding: 4px 0; border: none; background: none; text-align: left; cursor: pointer;
+  font: 600 0.98rem var(--font-body); color: var(--indigo); text-decoration: underline;
+  text-decoration-color: rgba(30, 58, 138, 0.3); text-underline-offset: 3px; min-height: 32px;
+}
+.rate-song-title:hover { text-decoration-color: var(--indigo); }
+.rate-song-sub { display: block; font-size: 0.8rem; color: var(--faint); }
+.rate-sub-range { display: none; }
+.rate-col-key { white-space: nowrap; font-weight: 600; }
+.rate-col-range { white-space: nowrap; font-family: var(--font-mono); font-size: 0.84rem; }
+.rate-estimate, .rate-none { color: var(--faint); }
+.rate-col-stars { white-space: nowrap; }
+.rate-stars { display: inline-flex; }
+.rate-star {
+  width: 30px; height: 40px; padding: 0; border: none; background: none; cursor: pointer;
+  font-size: 1.35rem; line-height: 1; color: #D6CFC2;
+}
+.rate-star.is-on { color: #C2410C; }
+.rate-star:hover { color: #EA8A4E; }
+.rate-star.is-on:hover { color: #9A3412; }
+
+/* The song pop-up sits over My Keys. */
+.song-peek-sheet { z-index: 85; }
+.sheet-panel.is-wide.peek-panel { display: flex; flex-direction: column; max-height: 94vh; overflow: hidden; padding-bottom: 12px; }
+.peek-header { align-items: center; margin-bottom: 0; }
+.peek-heading { flex: 1; min-width: 0; }
+.peek-meta { margin: 2px 0 0; font-size: 0.86rem; color: var(--faint); }
+#peek-open-btn { flex-shrink: 0; min-height: 40px; }
+.peek-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 4px; background: var(--paper); }
+.peek-body:focus { outline: none; }
+.peek-columns { max-width: 720px; margin: 0 auto; }
+.peek-body .song-section { display: flex; flex-direction: column; gap: 4px; margin-bottom: 1.1em; }
+.peek-body .section-sidebar-rail { order: -1; min-height: 0; padding-left: 0; border-left: none; }
+.peek-body .section-sidebar-rail:not(.has-notes) { display: none; }
+.peek-body .margin-note-badge { display: none; }
+.peek-body .chord-cell { pointer-events: none; }
+.peek-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding-top: 10px; border-top: 1px solid var(--line);
+}
+.peek-nav { min-width: 52px; min-height: 48px; font-size: 1.2rem; }
+.peek-nav:disabled { opacity: 0.35; cursor: default; }
+.peek-rate { display: flex; flex-direction: column; align-items: center; }
+.peek-rate-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+.peek-rate .rate-star { width: 44px; height: 44px; font-size: 1.7rem; }
+
+@media (max-width: 520px) {
+  .rate-col-range { display: none; }
+  .rate-sub-range { display: inline; }
+  .rate-table td, .rate-table tbody th { padding: 6px 3px; }
+  .rate-star { width: 26px; font-size: 1.2rem; }
+  .rate-sort { padding: 0 3px; font-size: 0.72rem; }
+}
+@media (max-width: 620px) {
+  .song-peek-sheet.modal-sheet { align-items: stretch; padding: 0; }
+  .sheet-panel.is-wide.peek-panel {
+    max-height: none; height: 100%; max-width: none; border-radius: 0; border: none;
+    padding: max(14px, env(safe-area-inset-top)) 14px calc(8px + env(safe-area-inset-bottom));
+  }
+  .peek-rate .rate-star { width: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rate-star { transition: none; }
+}

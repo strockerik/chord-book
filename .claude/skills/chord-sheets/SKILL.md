@@ -235,6 +235,12 @@ change over the same chords re-anchors the melody.
 - Try the melody's own octave or an octave down, never up (`rangeFit`).
 - `bestRangeShift` picks the move that gets every note inside first, then room at both ends (up to a
   whole step each side), then the smallest move, then one of the singer's favourite keys.
+- **One score (v0.7.17):** Sweet spot, 1–5★, stored in `vocal_rating`. Always read it with
+  `sweetSpot(song)` (js/melody.js), never `vocal_rating` directly: songs marked on the retired Range
+  scale (`vocal_comfort`) count as 5★ (Sweet spot) or 2★ (Too low / High stretch) until rated, and
+  that old mark still says which way to move. Rating a song clears `vocal_comfort`. 4–5★ songs make up
+  the voice; 1–2★ is hard to sing. My Keys opens on **Rate songs**, a sortable table of every song with
+  a pop-up of its chords (no tab) and Previous / Next, so the owner can sing and rate down the list.
 - A song rated too high, too low, or 1–2★ always gets a key that moves the way the rating says, even
   with no trusted range.
 - Bad fit lists songs rated hard to sing and songs whose trusted range runs past the voice. A range

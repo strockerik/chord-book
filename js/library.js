@@ -20,6 +20,7 @@ import {
   toastError,
   openSheet,
   closeSheet,
+  setSheetCloseGuard,
   setupGlobalEscapeAndBackdrop,
   queueOfflineWrite,
   flushOfflineQueue,
@@ -29,18 +30,22 @@ import {
   getSongEffectiveKeys,
   renderAnalyticsDashboardHTML,
   getPinnedIdealKeys,
-  setPinnedIdealKeys
+  setPinnedIdealKeys,
+  sortSongsForRating,
+  ratingStarsHTML,
+  ratingCountText
 } from "./analytics.js";
 import {
   applyDeviceBodyAttributes,
   getDeviceProfile,
   setDeviceOverride
 } from "./device.js";
-import { initSongController, openSongView, openSongEditor, getActiveSong, getViewState, showEmptySongStage, applyMelodyToOpenSong, rewriteInBetterKey } from "./song.js";
+import { initSongController, openSongView, openSongEditor, getActiveSong, getViewState, showEmptySongStage, applyMelodyToOpenSong, applyRatingToOpenSong, rewriteInBetterKey } from "./song.js";
 import { initImportModal, lookUpMelodyRanges } from "./ai.js";
 import { REVISIONS } from "./revisions.js";
-import { melodyFromRecording, storedMelody, originalMelody, songsMissingMelody, getVocalRange, setManualVocalRange, getManualVocalRange, JOHN_MAYER_RANGE } from "./melody.js";
+import { melodyFromRecording, storedMelody, originalMelody, songsMissingMelody, getVocalRange, setManualVocalRange, getManualVocalRange, JOHN_MAYER_RANGE, sweetSpot, sungRange, rangeText, rangeStatus } from "./melody.js";
 import { initPerformanceControls } from "./perform.js";
+import { renderSongBodyHTML } from "./render.js";
 import { loadSetlists, renderSetlistsSheetHTML, getSetlistItems } from "./setlists.js";
 
 let songs = [];
@@ -255,8 +260,8 @@ function getGroupLabelForSong(song, keys, mode) {
     return (song.artist || "Unknown Artist").trim();
   }
   if (mode === "fit") {
-    const r = Number(song.vocal_rating || 0);
-    if (r >= 5 || song.vocal_comfort === "sweet_spot") return "Money keys";
+    const r = sweetSpot(song) || 0;
+    if (sweetSpot(song) === 5) return "Money keys";
     if (r >= 4) return "Good fit";
     return "Other Keys";
   }
@@ -423,7 +428,7 @@ export function renderLibrarySidebar() {
     const eff = getSongEffectiveKeys(s);
     if (filterGenre && getSongGenre(s) !== filterGenre) return false;
     if (filterFavoritesOnly && !s.is_favorite) return false;
-    if (filterBestVocalFit && s.vocal_comfort !== "sweet_spot" && (s.vocal_rating || 0) < 4) return false;
+    if (filterBestVocalFit && (sweetSpot(s) || 0) < 4) return false;
     if (filterTag && !(s.tags || []).includes(filterTag)) return false;
     if (filterKey && eff.soundingKey !== filterKey) return false;
     if (filterCapo === "none" && eff.capo > 0) return false;
@@ -452,7 +457,7 @@ export function renderLibrarySidebar() {
       return (a.artist || "").localeCompare(b.artist || "") || a.title.localeCompare(b.title);
     }
     if (sortMode === "fit") {
-      return (b.vocal_rating || 0) - (a.vocal_rating || 0) || a.title.localeCompare(b.title);
+      return (sweetSpot(b) || 0) - (sweetSpot(a) || 0) || a.title.localeCompare(b.title);
     }
     return (a.title || "").localeCompare(b.title || "");
   });
@@ -585,6 +590,7 @@ async function bootApp() {
 
   setupGlobalEscapeAndBackdrop();
   initPerformanceControls();
+  initSongPeek();
 
   initSongController({
     onSaveSong: saveSong,
@@ -737,7 +743,11 @@ async function bootApp() {
     const renderAnalyticsModal = () => {
       const body = document.getElementById("analytics-sheet-body");
       if (!body) return;
-      body.innerHTML = renderAnalyticsDashboardHTML(songs);
+      rerenderMyKeys = renderAnalyticsModal;
+      wireRateSongs(body);
+      const scrollTop = body.scrollTop;
+      body.innerHTML = renderAnalyticsDashboardHTML(songs, { tab: keysTab(), sort: keysSort() });
+      body.scrollTop = scrollTop;
       body.querySelectorAll("[data-open-song]").forEach((row) => {
         const open = () => {
           const sid = row.getAttribute("data-open-song");
@@ -1131,4 +1141,138 @@ function setSongListHidden(hidden) {
   const cur = getActiveSong();
   if (cur) openSongView(cur);
   window.dispatchEvent(new Event("resize"));
+}
+
+// ---------------------------------------------------------------------------
+// My Keys → Rate songs: a sortable table of every song's Sweet spot score, and a pop-up of each
+// song's chords so you can sing it and rate it without leaving the list.
+// ---------------------------------------------------------------------------
+let rerenderMyKeys = null;
+let peekOrder = [];
+let peekIndex = -1;
+
+const keysTab = () => (loadLocal("keys_tab", "songs") === "keys" ? "keys" : "songs");
+const keysSort = () => loadLocal("keys_sort", null) || { by: "title", dir: 1 };
+
+/** Save a Sweet spot score (tapping the current one clears it), and show it everywhere at once. */
+async function rateSong(songId, stars, clickedFrom) {
+  const cur = songs.find((x) => x.id === songId);
+  if (!cur) return;
+  const next = sweetSpot(cur) === stars ? null : stars;
+  // One score from now on: the old Range mark is cleared when you rate.
+  const updated = { ...cur, vocal_rating: next, vocal_comfort: null };
+  const saving = saveSong(updated, { isUpdate: true });
+  applyRatingToOpenSong(songId, next);
+  document.querySelectorAll(`[data-rate-row="${CSS.escape(songId)}"] .rate-stars`).forEach((el) => { el.innerHTML = ratingStarsHTML(updated); });
+  const peekStars = document.getElementById("peek-stars");
+  if (peekStars && peekOrder[peekIndex] === songId) peekStars.innerHTML = ratingStarsHTML(updated);
+  const count = document.getElementById("rate-count");
+  if (count) count.textContent = ratingCountText(songs);
+  // Keep focus on the star that was tapped.
+  clickedFrom?.querySelector?.(`[data-rate="${stars}"]`)?.focus();
+  await saving;
+}
+
+function wireRateSongs(body) {
+  if (body.dataset.rateWired) return;
+  body.dataset.rateWired = "1";
+  body.addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-keys-tab]");
+    if (tab) {
+      saveLocal("keys_tab", tab.getAttribute("data-keys-tab"));
+      body.scrollTop = 0;
+      rerenderMyKeys?.();
+      body.querySelector(`[data-keys-tab="${keysTab()}"]`)?.focus();
+      return;
+    }
+    const sortBtn = e.target.closest("[data-sort]");
+    if (sortBtn) {
+      const by = sortBtn.getAttribute("data-sort");
+      const { by: curBy, dir: curDir } = sortSongsForRating([], keysSort());
+      const dir = by === curBy ? -curDir : sortSongsForRating([], { by }).dir;
+      saveLocal("keys_sort", { by, dir });
+      rerenderMyKeys?.();
+      body.querySelector(`[data-sort="${by}"]`)?.focus();
+      return;
+    }
+    const star = e.target.closest("[data-rate]");
+    if (star) {
+      rateSong(star.getAttribute("data-rate-song"), Number(star.getAttribute("data-rate")), star.closest(".rate-stars"));
+      return;
+    }
+    const open = e.target.closest("[data-rate-open]");
+    if (open) {
+      peekOrder = sortSongsForRating(songs, keysSort()).rows.map((r) => r.song.id);
+      showPeek(peekOrder.indexOf(open.getAttribute("data-rate-open")), open);
+    }
+  });
+}
+
+function showPeek(index, trigger = null) {
+  const song = songs.find((x) => x.id === peekOrder[index]);
+  if (!song) return;
+  peekIndex = index;
+  const keys = getSongEffectiveKeys(song);
+  const model = renderSongBodyHTML(song, { hideTabs: true, alignMode: false, editableNotes: false });
+  const range = sungRange(song);
+  document.getElementById("peek-title").textContent = song.title || "Untitled";
+  document.getElementById("peek-meta").textContent = [
+    song.artist || "",
+    `Sings in ${keys.soundingKey}`,
+    keys.capo ? `${keys.shapesKey} shapes, Capo ${keys.capo}` : "",
+    range ? `${rangeStatus(song) === "estimate" ? "About " : ""}${rangeText(range)}` : ""
+  ].filter(Boolean).join(" · ");
+  const body = document.getElementById("peek-body");
+  body.innerHTML = `<div class="peek-columns">${model.sectionsToRender.map(model.renderSection).join("")}</div>`;
+  body.scrollTop = 0;
+  const stars = document.getElementById("peek-stars");
+  stars.setAttribute("aria-label", `Sweet spot for ${song.title || "this song"}`);
+  stars.innerHTML = ratingStarsHTML(song);
+  const prev = songs.find((x) => x.id === peekOrder[index - 1]);
+  const next = songs.find((x) => x.id === peekOrder[index + 1]);
+  const prevBtn = document.getElementById("peek-prev");
+  const nextBtn = document.getElementById("peek-next");
+  prevBtn.disabled = !prev;
+  nextBtn.disabled = !next;
+  prevBtn.setAttribute("aria-label", prev ? `Previous song: ${prev.title}` : "Previous song");
+  nextBtn.setAttribute("aria-label", next ? `Next song: ${next.title}` : "Next song");
+  if (document.getElementById("song-peek-modal").hidden) openSheet("song-peek-modal", trigger);
+}
+
+export function initSongPeek() {
+  const modal = document.getElementById("song-peek-modal");
+  if (!modal || modal.dataset.wired) return;
+  modal.dataset.wired = "1";
+  const go = (step) => {
+    if (!peekOrder[peekIndex + step]) return;
+    showPeek(peekIndex + step);
+  };
+  document.getElementById("peek-prev")?.addEventListener("click", () => go(-1));
+  document.getElementById("peek-next")?.addEventListener("click", () => go(1));
+  document.getElementById("peek-stars")?.addEventListener("click", (e) => {
+    const star = e.target.closest("[data-rate]");
+    if (star) rateSong(star.getAttribute("data-rate-song"), Number(star.getAttribute("data-rate")), star.closest(".rate-stars"));
+  });
+  document.getElementById("peek-open-btn")?.addEventListener("click", () => {
+    const song = songs.find((x) => x.id === peekOrder[peekIndex]);
+    if (!song) return;
+    closeSheet("song-peek-modal", { force: true });
+    closeSheet("analytics-modal");
+    openSongView(song);
+    renderLibrarySidebar();
+  });
+  // Arrow keys step through the list while the pop-up is open. (Safari doesn't focus a tapped
+  // button, so this listens on the whole page.)
+  document.addEventListener("keydown", (e) => {
+    if (modal.hidden || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target.closest?.("input, select, textarea")) return;
+    if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); }
+    if (e.key === "ArrowRight") { e.preventDefault(); go(1); }
+  });
+  // Back in My Keys, the row you were on is in view.
+  setSheetCloseGuard("song-peek-modal", () => {
+    const id = peekOrder[peekIndex];
+    requestAnimationFrame(() => document.querySelector(`[data-rate-row="${CSS.escape(id || "")}"]`)?.scrollIntoView({ block: "nearest" }));
+    return true;
+  });
 }

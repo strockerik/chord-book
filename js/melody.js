@@ -299,12 +299,33 @@ function nearOctave(r, center) {
   return { ...r, low: r.low + o, high: r.high + o };
 }
 
-const singsWell = (s) => s.vocal_comfort === "sweet_spot" || Number(s.vocal_rating) >= 4;
+/**
+ * A song's one Sweet spot score: 1–5★, or null when it isn't rated. Songs marked on the old
+ * Range scale before v0.7.17 still count: Sweet spot as 5★, Too low or High stretch as 2★.
+ */
+export function sweetSpot(song) {
+  const stars = Math.round(Number(song?.vocal_rating));
+  if (song?.vocal_rating != null && stars >= 1 && stars <= 5) return stars;
+  const old = song?.vocal_comfort;
+  if (old === "sweet_spot") return 5;
+  if (old === "high_stretch" || old === "too_low") return 2;
+  return null;
+}
+
+/** Rated 1–2★: hard to sing in this key. */
+export const ratedHard = (song) => { const s = sweetSpot(song); return s != null && s <= 2; };
+
+/** Which way an old "too high" / "too low" mark says to move (-1 down, +1 up), else 0. */
+export function oldFeltDirection(song) {
+  return song?.vocal_comfort === "high_stretch" ? -1 : song?.vocal_comfort === "too_low" ? 1 : 0;
+}
+
+const singsWell = (s) => (sweetSpot(s) || 0) >= 4;
 
 /**
- * Your range from the songs you sing well (Sweet spot, or 4★ and up) whose range is verified or
- * set by you: their lowest low to their highest high. Also what felt too high or too low, which
- * marks the edges. Null until there are two such songs.
+ * Your range from the songs you sing well (Sweet spot 4★ and up) whose range is verified or
+ * set by you: their lowest low to their highest high. Also where songs rated 1–2★ run past it,
+ * which marks the edges. Null until there are two such songs.
  */
 export function deriveVocalRange(songs = []) {
   const good = songs.filter(singsWell).map(trustedRange).filter(Boolean);
@@ -314,8 +335,10 @@ export function deriveVocalRange(songs = []) {
   const low = Math.min(...placed.map((r) => r.low));
   const high = Math.max(...placed.map((r) => r.high));
   const mid = (low + high) / 2;
-  const tooHigh = songs.filter((s) => s.vocal_comfort === "high_stretch").map(trustedRange).filter(Boolean).map((r) => nearOctave(r, mid));
-  const tooLow = songs.filter((s) => s.vocal_comfort === "too_low").map(trustedRange).filter(Boolean).map((r) => nearOctave(r, mid));
+  // Songs rated 1–2★ whose notes reach past the good songs mark the edges.
+  const hard = songs.filter(ratedHard).map(trustedRange).filter(Boolean).map((r) => nearOctave(r, mid));
+  const tooHigh = hard.filter((r) => r.high > high);
+  const tooLow = hard.filter((r) => r.low < low);
   return {
     low,
     high,

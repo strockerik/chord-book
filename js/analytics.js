@@ -1,6 +1,6 @@
 // Vocal Range, Singing Key & Guitar Playability Analytics Engine (js/analytics.js)
 // Analyzes all saved songs in the user's library to determine:
-// 1. Best Singing Keys (Sounding Pitch Keys where vocal_rating is 4-5★ or vocal_comfort === 'sweet_spot')
+// 1. Best Singing Keys (Sounding Pitch Keys of songs rated Sweet spot 4–5★)
 // 2. Tonal Center Profile (Major / Relative Minor key signature clusters)
 // 3. Transposition & Capo Habits (how the user adjusts songs from their written key)
 // 4. Smart Song & Key Recommendations ("Songs That Fit You Best" + per-song Key/Capo suggestions)
@@ -31,6 +31,10 @@ import {
   rangeText,
   midiToNote,
   songsMissingMelody,
+  sweetSpot,
+  ratedHard,
+  oldFeltDirection,
+  sungRange,
   NOTE_LOWEST,
   NOTE_HIGHEST,
   JOHN_MAYER_RANGE
@@ -91,8 +95,7 @@ export function computeLibraryAnalytics(songs = []) {
       ratedCount: 0,
       ratingSum: 0,
       sweetSpotCount: 0,
-      tooLowCount: 0,
-      highStretchCount: 0,
+      hardCount: 0,
       avgScore: 0,
       songs: []
     };
@@ -109,19 +112,13 @@ export function computeLibraryAnalytics(songs = []) {
     bucket.songCount++;
     bucket.songs.push(song);
 
-    const rating = Number(song.vocal_rating || 0);
-    const comfort = song.vocal_comfort || "";
+    const rating = sweetSpot(song) || 0;
     if (rating > 0) {
       bucket.ratedCount++;
       bucket.ratingSum += rating;
     }
-    if (comfort === "sweet_spot" || rating >= 4) {
-      bucket.sweetSpotCount++;
-    } else if (comfort === "too_low") {
-      bucket.tooLowCount++;
-    } else if (comfort === "high_stretch") {
-      bucket.highStretchCount++;
-    }
+    if (rating >= 4) bucket.sweetSpotCount++;
+    else if (rating > 0 && rating <= 2) bucket.hardCount++;
 
     if (k.transpose < 0) totalTransposeDown++;
     if (k.transpose > 0) totalTransposeUp++;
@@ -130,8 +127,7 @@ export function computeLibraryAnalytics(songs = []) {
     enrichedSongs.push({
       song,
       keys: k,
-      rating,
-      comfort
+      rating
     });
   }
 
@@ -143,7 +139,7 @@ export function computeLibraryAnalytics(songs = []) {
       b.sweetSpotCount * 3.0 +
       b.songCount * 1.2 +
       (b.ratedCount > 0 ? (avgRating - 2.5) * 2.5 : 0) -
-      (b.tooLowCount + b.highStretchCount) * 1.5;
+      b.hardCount * 1.5;
     return {
       ...b,
       avgRating: Number(avgRating.toFixed(1)),
@@ -172,9 +168,7 @@ export function computeLibraryAnalytics(songs = []) {
       : 0;
 
     let vocalScore = 70;
-    if (item.comfort === "sweet_spot") vocalScore += 22;
-    if (item.comfort === "high_stretch" || item.comfort === "too_low") vocalScore -= 25;
-    if (item.rating > 0) vocalScore += (item.rating - 3) * 10;
+    if (item.rating > 0) vocalScore += (item.rating - 3) * 12;
     if (isTopPitch) vocalScore += 10;
     else vocalScore -= minSemitoneDist * 4;
 
@@ -411,10 +405,9 @@ export function getIdealVocalRangeRecommendations(songDraftOrRow, librarySongs =
   // How a song feels to sing beats any estimate: one you marked too high, too low, or 1–2★
   // always gets a key to try, moving the way you said (down when it's too high).
   let felt = null;
-  const comfort = songDraftOrRow?.vocal_comfort || "";
-  const rating = Number(songDraftOrRow?.vocal_rating || 0);
-  if (comfort === "high_stretch" || comfort === "too_low" || (rating > 0 && rating <= 2)) {
-    let dir = comfort === "high_stretch" ? -1 : comfort === "too_low" ? 1 : 0;
+  const rating = sweetSpot(songDraftOrRow) || 0;
+  if (rating > 0 && rating <= 2) {
+    let dir = oldFeltDirection(songDraftOrRow);
     if (!dir && range) dir = (range.sung.low + range.sung.high) / 2 > (range.voice.low + range.voice.high) / 2 ? -1 : 1;
     const planned = !alreadyIdeal && pureTranspose ? pureTranspose.semitoneShiftFromCurrent : 0;
     if (!planned || (dir && Math.sign(planned) !== dir)) {
@@ -443,7 +436,7 @@ export function getIdealVocalRangeRecommendations(songDraftOrRow, librarySongs =
     alreadyIdeal = false;
     felt = {
       direction: Math.sign(pureTranspose?.semitoneShiftFromCurrent || dir || -1),
-      label: comfort === "high_stretch" ? "too high" : comfort === "too_low" ? "too low" : `${rating}★`
+      label: `${rating}★`
     };
   }
 
@@ -466,7 +459,96 @@ export function getIdealVocalRangeRecommendations(songDraftOrRow, librarySongs =
 /**
  * Render the Vocal & Key Analytics Dashboard HTML.
  */
-export function renderAnalyticsDashboardHTML(songs = []) {
+export function renderAnalyticsDashboardHTML(songs = [], { tab = "keys", sort } = {}) {
+  const tabs = `
+    <div class="keys-tabs" role="group" aria-label="My Keys view">
+      <button type="button" class="keys-tab" data-keys-tab="songs" aria-pressed="${tab === "songs"}">Rate songs</button>
+      <button type="button" class="keys-tab" data-keys-tab="keys" aria-pressed="${tab !== "songs"}">Range &amp; keys</button>
+    </div>`;
+  return tabs + (tab === "songs" ? renderSongRatingsHTML(songs, sort) : renderKeysOverviewHTML(songs));
+}
+
+// ---------------------------------------------------------------------------
+// Rate songs: every song and its Sweet spot score in one sortable table
+// ---------------------------------------------------------------------------
+export const RATING_SORTS = {
+  title: { label: "Song", dir: 1 },
+  key: { label: "Sings in", dir: 1 },
+  range: { label: "Range", dir: -1 },
+  stars: { label: "Sweet spot", dir: -1 }
+};
+
+const keyPitch = (k) => NOTE_TO_PITCH[parseChord(k)?.root] ?? 99;
+
+/**
+ * The rows of the ratings table in order. Songs with no range sort last either way; unrated songs
+ * sort below 1★, so sorting Sweet spot low to high puts the ones still to rate first.
+ */
+export function sortSongsForRating(songs = [], sort = {}) {
+  const by = RATING_SORTS[sort.by] ? sort.by : "title";
+  const dir = sort.dir === 1 || sort.dir === -1 ? sort.dir : RATING_SORTS[by].dir;
+  const rows = songs.map((song) => ({ song, keys: getSongEffectiveKeys(song), range: sungRange(song), status: rangeStatus(song), stars: sweetSpot(song) }));
+  const byTitle = (a, b) => (a.song.title || "").localeCompare(b.song.title || "") || (a.song.artist || "").localeCompare(b.song.artist || "");
+  const value = (r) => by === "key" ? keyPitch(r.keys.soundingKey) : by === "range" ? (r.range ? r.range.high * 200 + r.range.low : null) : by === "stars" ? (r.stars ?? 0) : null;
+  rows.sort((a, b) => {
+    if (by === "title") return dir * byTitle(a, b);
+    const va = value(a);
+    const vb = value(b);
+    if (va == null || vb == null) return (va == null) - (vb == null) || byTitle(a, b);
+    return dir * (va - vb) || byTitle(a, b);
+  });
+  return { rows, by, dir };
+}
+
+/** Five star buttons; the chosen one is pressed. Tapping it again clears the rating. */
+export function ratingStarsHTML(song) {
+  const stars = sweetSpot(song);
+  const title = song.title || "this song";
+  return Array.from({ length: 5 }, (_, i) => i + 1).map((n) => `<button type="button" class="rate-star${stars != null && n <= stars ? " is-on" : ""}"
+      data-rate="${n}" data-rate-song="${esc(song.id)}" aria-pressed="${stars === n}"
+      aria-label="${esc(title)}: ${n} star${n === 1 ? "" : "s"}${stars === n ? " (tap again to clear)" : ""}">★</button>`).join("");
+}
+
+export function ratingCountText(songs = []) {
+  const rated = songs.filter((s) => sweetSpot(s) != null).length;
+  return rated === songs.length ? `All ${songs.length} songs rated` : `${rated} of ${songs.length} songs rated`;
+}
+
+function renderSongRatingsHTML(songs, sort) {
+  if (!songs.length) return `<p class="empty-hint">Save a few songs to rate how they feel to sing.</p>`;
+  const { rows, by, dir } = sortSongsForRating(songs, sort);
+  const head = (key, cls = "") => {
+    const on = key === by;
+    return `<th scope="col" class="${cls}"${on ? ` aria-sort="${dir === 1 ? "ascending" : "descending"}"` : ""}>
+      <button type="button" class="rate-sort${on ? " is-sorted" : ""}" data-sort="${key}">${RATING_SORTS[key].label}<span class="rate-sort-arrow" aria-hidden="true">${on ? (dir === 1 ? "▲" : "▼") : ""}</span></button></th>`;
+  };
+  const rangeCell = (r) => !r.range ? `<span class="rate-none">—</span>`
+    : r.status === "estimate" ? `<span class="rate-estimate" title="AI estimate, not used for key suggestions">~${esc(rangeText(r.range))}</span>`
+    : esc(rangeText(r.range));
+  return `
+    <section class="analytics-panel rate-songs-panel">
+      <p class="analytics-panel-desc">Rate how each song feels to sing in the key you play it in now: 5★ is right in your sweet spot, 1–2★ is hard to sing and gets a better key under Range &amp; keys. Tap a song’s rating again to clear it. Tap a column to sort.</p>
+      <p class="rate-count" id="rate-count" aria-live="polite">${esc(ratingCountText(songs))}</p>
+      <table class="rate-table">
+        <thead><tr>${head("title")}${head("key", "rate-col-key")}${head("range", "rate-col-range")}${head("stars", "rate-col-stars")}</tr></thead>
+        <tbody>
+          ${rows.map((r) => `
+            <tr data-rate-row="${esc(r.song.id)}">
+              <th scope="row" class="rate-song">
+                <button type="button" class="rate-song-title" data-rate-open="${esc(r.song.id)}">${esc(r.song.title || "Untitled")}</button>
+                <span class="rate-song-sub">${esc(r.song.artist || "")}<span class="rate-sub-range">${r.range ? `${r.song.artist ? " · " : ""}${r.status === "estimate" ? "~" : ""}${esc(rangeText(r.range))}` : ""}</span></span>
+              </th>
+              <td class="rate-col-key">${esc(r.keys.soundingKey)}</td>
+              <td class="rate-col-range">${rangeCell(r)}</td>
+              <td class="rate-col-stars"><div class="rate-stars" role="group" aria-label="Sweet spot for ${esc(r.song.title || "this song")}">${ratingStarsHTML(r.song)}</div></td>
+            </tr>`).join("")}
+        </tbody>
+      </table>
+      <p class="analytics-panel-desc">Sings in is the key it sounds in with your capo and tuning. ~ marks an AI estimate of the range, which isn’t used for key suggestions.</p>
+    </section>`;
+}
+
+function renderKeysOverviewHTML(songs = []) {
   const pinnedKeys = getPinnedIdealKeys(songs);
   const pinnedHtml = `
     <section class="analytics-panel ideal-keys-config-panel">
@@ -500,15 +582,13 @@ export function renderAnalyticsDashboardHTML(songs = []) {
   const badFits = songs.map((song) => {
     const keys = getSongEffectiveKeys(song);
     const rec = getIdealVocalRangeRecommendations(song, songs);
-    const comfort = song.vocal_comfort || "";
-    const rating = song.vocal_rating;
-    const ratedHard = comfort === "too_low" || comfort === "high_stretch" || (rating != null && rating <= 2);
+    const rating = sweetSpot(song);
+    const hard = ratedHard(song);
     const range = rec?.range;
     const outside = !!range && !range.fits;
-    if (!ratedHard && !outside) return null;
-    let why = comfort === "high_stretch" ? "Too high" : comfort === "too_low" ? "Too low"
-      : rating != null && rating <= 2 ? `Rated ${rating}★` : "Outside your range";
-    if (!ratedHard && range) why = range.sung.over ? (range.sung.inFalsetto ? "Falsetto" : "Too high") : "Too low";
+    if (!hard && !outside) return null;
+    let why = hard ? `Rated ${rating}★` : "Outside your range";
+    if (!hard && range) why = range.sung.over ? (range.sung.inFalsetto ? "Falsetto" : "Too high") : "Too low";
     const sings = range ? `Sings ${rangeText(range.sung)}` : `Sounds in ${keys.soundingKey}`;
     let fix;
     if (rec?.pureTranspose && (outside || rec.felt)) {
@@ -522,7 +602,7 @@ export function renderAnalyticsDashboardHTML(songs = []) {
         (range?.after ? ` to sing ${rangeText(range.after)}` : "") +
         (rec.easyCapo ? `, or ${rec.easyCapo.label}` : "");
     } else {
-      const step = comfort === "too_low" ? 2 : -2;
+      const step = oldFeltDirection(song) > 0 ? 2 : -2;
       fix = `Try ${transposeKey(keys.shapesKey, step)} (${step > 0 ? "up" : "down"} a whole step)`;
     }
     // Already written in that key with a capo on: the fix is taking the capo off.
@@ -531,7 +611,7 @@ export function renderAnalyticsDashboardHTML(songs = []) {
     const target = rec?.pureTranspose && !rec.isAlreadyIdeal
       ? (capoOnly ? "No capo" : `Rewrite in ${rec.pureTranspose.targetShapesKey}`)
       : null;
-    return { song, sings, why, fix, ratedHard, target };
+    return { song, sings, why, fix, ratedHard: hard, target };
   }).filter(Boolean).sort((a, b) => (b.ratedHard - a.ratedHard) || a.song.title.localeCompare(b.song.title));
   const missingMelody = songsMissingMelody(songs).length;
   const statuses = songs.map((x) => rangeStatus(x));
@@ -553,7 +633,7 @@ export function renderAnalyticsDashboardHTML(songs = []) {
             <span class="stat-sub">${voice.from === "you" ? "Set by you" : `From ${voice.count} songs you sing well`}${voice.falsettoHigh ? ` • Falsetto ${esc(midiToNote(voice.high + 1))}–${esc(midiToNote(voice.falsettoHigh))}` : ""}</span></p>
           ${voice.from === "songs" && voice.stretchHigh != null ? `<p class="analytics-panel-desc">Songs reaching ${esc(midiToNote(voice.stretchHigh))} felt like a stretch.</p>` : ""}
           ${voice.from === "songs" && voice.stretchLow != null ? `<p class="analytics-panel-desc">Songs going down to ${esc(midiToNote(voice.stretchLow))} felt too low.</p>` : ""}
-        ` : `<p class="analytics-panel-desc">Rate two or more songs Sweet spot (or 4★) that have a verified range or one you set, or set your range here.</p>`}
+        ` : `<p class="analytics-panel-desc">Rate two or more songs 4★ or 5★ that have a verified range or one you set, or set your range here.</p>`}
         <div class="vocal-range-pickers">
           <label>Lowest <select id="vocal-range-low" class="input-select small-select" aria-label="Your lowest comfortable note">${noteOptions(manual?.low, "Auto")}</select></label>
           <label>Highest <select id="vocal-range-high" class="input-select small-select" aria-label="Your highest comfortable note">${noteOptions(manual?.high, "Auto")}</select></label>
@@ -566,11 +646,11 @@ export function renderAnalyticsDashboardHTML(songs = []) {
         </div>
       </section>
   `;
-  const unratedCount = songs.filter((s) => s.vocal_rating == null && !s.vocal_comfort).length;
+  const unratedCount = songs.filter((s) => sweetSpot(s) == null).length;
 
   return `
     <div class="analytics-grid">
-      ${unratedCount ? `<p class="keys-unrated-hint">${unratedCount} of ${songs.length} songs aren’t rated yet. Open a song and tap <strong>More</strong> to rate how it feels to sing.</p>` : ""}
+      ${unratedCount ? `<p class="keys-unrated-hint">${unratedCount} of ${songs.length} songs aren’t rated yet. Rate them on the <strong>Rate songs</strong> tab.</p>` : ""}
       ${rangePanel}
       <section class="analytics-panel">
         <h4 class="analytics-panel-title">Bad fit${badFits.length ? ` (${badFits.length})` : ""}</h4>
@@ -620,7 +700,7 @@ export function renderAnalyticsDashboardHTML(songs = []) {
             const pct = Math.round((p.songCount / maxCount) * 100);
             const badge = p.sweetSpotCount > 0
               ? `<span class="key-fit-tag is-sweet">★ ${p.sweetSpotCount} Sweet Spot</span>`
-              : (p.highStretchCount > 0 ? `<span class="key-fit-tag is-stretch">High Stretch</span>` : "");
+              : (p.hardCount > 0 ? `<span class="key-fit-tag is-stretch">Hard to sing</span>` : "");
             return `
               <div class="key-bar-row">
                 <div class="key-bar-label">
@@ -641,11 +721,7 @@ export function renderAnalyticsDashboardHTML(songs = []) {
         <h4 class="analytics-panel-title">Songs that fit you best</h4>
         <div class="best-fit-songs-list">
           ${data.rankedSongs.slice(0, 8).map((item) => {
-            const { song, keys, fitScore, comfort, rating } = item;
-            const comfortLabel =
-              comfort === "sweet_spot" ? "Sweet Spot" :
-              comfort === "high_stretch" ? "High Stretch" :
-              comfort === "too_low" ? "Low Range" : "Unrated";
+            const { song, keys, fitScore, rating } = item;
             return `
               <div class="fit-song-row" data-open-song="${esc(song.id)}">
                 <div class="fit-song-main">
@@ -653,7 +729,7 @@ export function renderAnalyticsDashboardHTML(songs = []) {
                   <span class="fit-song-sub">${esc(song.artist || "")} • Sing in <strong>${esc(keys.soundingKey)}</strong> (${esc(keys.shapesKey)} shapes${keys.capo ? `, Capo ${keys.capo}` : ""})</span>
                 </div>
                 <div class="fit-song-badges">
-                  <span class="fit-badge">${esc(comfortLabel)}${rating ? ` ${rating}★` : ""}</span>
+                  <span class="fit-badge">${rating ? `${rating}★` : "Not rated"}</span>
                   <span class="fit-score-pill">${fitScore}% Fit</span>
                 </div>
               </div>

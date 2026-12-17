@@ -374,6 +374,10 @@ __FIXTURE_BOOT__
     // 8. Test Vocal Key & Song Fit Analytics modal
     doc.getElementById("nav-analytics-btn").click();
     await sleep(60);
+    ok("My Keys opens on the Rate songs table",
+       doc.querySelectorAll("#analytics-sheet-body [data-rate-row]").length > 0 && !!doc.querySelector('[data-keys-tab="songs"][aria-pressed="true"]'));
+    doc.querySelector('[data-keys-tab="keys"]').click();
+    await sleep(60);
     const analyticsText = doc.getElementById("analytics-sheet-body")?.textContent || "";
     ok("Vocal Key Analytics computes #1 Money Singing Key and fit scores",
        (analyticsText.includes("G / Em") || analyticsText.includes("E / C#m") || analyticsText.includes("A / F#m")) && analyticsText.includes("% Fit"),
