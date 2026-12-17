@@ -116,7 +116,7 @@ export function renderAndFitSong(containerEl, songRow, viewOpts = {}) {
 
   let pageBuckets = [];
   let fitResult = null;
-  const tryLayout = (buckets) => {
+  const tryLayout = (buckets, mayShortenRepeats) => {
     pageBuckets = buckets;
     containerEl.innerHTML = `
       <div class="sheets-deck" id="sheets-deck">
@@ -136,7 +136,7 @@ export function renderAndFitSong(containerEl, songRow, viewOpts = {}) {
     fitResult = autoFitLetterPages(Array.from(containerEl.querySelectorAll(".sheet-page")), {
       columnsPref,
       fontOffset,
-      canCollapse: !viewOpts.alignMode,
+      canCollapse: !viewOpts.alignMode && mayShortenRepeats,
       // Redraw once after web fonts load; a song that still can't fit must not redraw forever.
       onOverflow: viewOpts.refitAfterFonts ? null : () => renderAndFitSong(containerEl, songRow, { ...viewOpts, refitAfterFonts: true })
     });
@@ -144,9 +144,11 @@ export function renderAndFitSong(containerEl, songRow, viewOpts = {}) {
   };
   // Before adding a page, try other page breaks: counting by lines can overload one page (a
   // repeated chorus counts in full but may print as "Repeat Chorus").
+  // A repeat is shortened only to get the song onto its fewest pages (one, for a 1-sheet song);
+  // a song running longer anyway writes every chorus out. Only at the page limit may it shorten.
   outer: for (let count = minPages; count <= maxPages; count++) {
     for (const buckets of pageBreakOptions(sectionsToRender, count)) {
-      if (tryLayout(buckets)) break outer;
+      if (tryLayout(buckets, count === minPages || count === maxPages)) break outer;
     }
   }
 
@@ -287,14 +289,26 @@ export function markColumnEnds(page) {
 }
 
 /**
- * When a song won't fit, prints an exact repeat of any part once: "Repeat Chorus",
- * "Repeat Pre-Chorus", "Repeat Instrumental". A part that changes (a chorus in a new key, new
- * words) is not a repeat. Tab is left alone. Also embedded in downloaded packets, so it must not
- * reference anything outside itself.
+ * When a song won't fit, prints an exact repeat of any part once, naming the part it repeats:
+ * "Repeat Chorus", "Repeat Chorus 1" (when the choruses are numbered, so a song with two different
+ * choruses says which), "Repeat Pre-Chorus". A part that changes (a chorus in a new key, new words)
+ * is not a repeat. Tab is left alone. `{ undo: true }` writes every shortened part out again.
+ * Also embedded in downloaded packets, so it must not reference anything outside itself.
  */
-export function collapseRepeatedChoruses(pages) {
-  const seen = new Set();
+export function collapseRepeatedChoruses(pages, { undo = false } = {}) {
   let changed = false;
+  if (undo) {
+    for (const page of pages) {
+      for (const lines of page.querySelectorAll(".section-lines")) {
+        if (!lines.cbWrittenOut) continue;
+        lines.replaceChildren(...lines.cbWrittenOut);
+        delete lines.cbWrittenOut;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+  const seen = new Map();
   for (const page of pages) {
     for (const section of page.querySelectorAll(".song-section:not(.type-tab):not(.has-tab)")) {
       const lines = section.querySelector(".section-lines");
@@ -304,13 +318,15 @@ export function collapseRepeatedChoruses(pages) {
       const kind = section.classList.contains("is-chorus") ? "Chorus" : label.replace(/\s*\d+$/, "");
       const signature = kind + "\n" + rows.map((row) => row.textContent).join("\n");
       if (seen.has(signature)) {
+        const first = seen.get(signature);
         const reminder = page.ownerDocument.createElement("div");
         reminder.className = "song-comment";
-        reminder.textContent = "Repeat " + kind;
+        reminder.textContent = "Repeat " + (/^chorus \d+$/i.test(first) ? first : kind);
+        lines.cbWrittenOut = Array.from(lines.childNodes);
         lines.replaceChildren(reminder);
         changed = true;
       } else {
-        seen.add(signature);
+        seen.set(signature, label);
       }
     }
   }

@@ -160,6 +160,11 @@ change over the same chords re-anchors the melody.
 
 - The ladder, in order: 11pt → two columns → snug spacing → shorten repeats ("Repeat Chorus", "Repeat
   Verse") → wrap long lines → 10.5pt → another page. Before adding a page, try other page breaks.
+- A repeat may print as a reminder only to reach the fewest pages (one, for a 1-sheet song), or as a
+  last resort at the page limit. A song running onto another page anyway writes every chorus out:
+  Rubin and Cherise (two different choruses) showed "Repeat Chorus" on page 2 and nobody could tell
+  which. Print (`send.js`) writes shortened parts out again (`collapseRepeatedChoruses(pages,
+  {undo: true})`) before trying more pages. A reminder names a numbered chorus: "Repeat Chorus 1".
 - Repeated sections count in full but may print as reminders. Any repeated non-tab section can become
   "Repeat <kind>". Real verses are never identical, so test fixtures need distinct verses.
 - Tab: `column-span: all`, one size for every tab block in the song (the widest fills the width,

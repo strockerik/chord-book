@@ -388,14 +388,18 @@ export function renderSongBodyHTML(songRow, viewOpts = {}) {
 
   // Choruses are written out every time they're sung. "Hide repeated choruses" (or the
   // one-page fit, when space runs out) shortens a repeat to a reminder instead.
-  const seenChorusFingerprints = new Set();
+  const seenChorusFingerprints = new Map();
   const sectionsToRender = [];
-  const shortRepeat = (sec) => ({
+  // Names the chorus it repeats when the choruses are numbered ("Repeat Chorus 1"), so a song
+  // with two different choruses says which one comes back.
+  const repeatText = (firstLabel) => `Repeat ${/^chorus \d+$/i.test(String(firstLabel || "").trim()) ? String(firstLabel).trim() : "Chorus"}`;
+  const firstChorusLabel = parsed.sections.find((s) => s.type === "chorus")?.label;
+  const shortRepeat = (sec, firstLabel) => ({
     type: "chorus_repeat",
     label: sec.label || "Chorus",
     sidebarNote: "",
     sidebarKind: "general",
-    lines: [{ comment: "Repeat Chorus" }]
+    lines: [{ comment: repeatText(firstLabel) }]
   });
 
   parsed.sections.forEach((original, idx) => {
@@ -409,16 +413,16 @@ export function renderSongBodyHTML(songRow, viewOpts = {}) {
     }
     if (sec.type === "chorus_repeat") {
       if (!sec.lines?.length) return;
-      sectionsToRender.push({ origIdx: idx, sec: compactChorus ? shortRepeat(sec) : sec });
+      sectionsToRender.push({ origIdx: idx, sec: compactChorus ? shortRepeat(sec, firstChorusLabel) : sec });
       return;
     }
     if (compactChorus && sec.type === "chorus") {
       const fp = JSON.stringify(sec.lines);
       if (seenChorusFingerprints.has(fp)) {
-        sectionsToRender.push({ origIdx: idx, sec: shortRepeat(sec) });
+        sectionsToRender.push({ origIdx: idx, sec: shortRepeat(sec, seenChorusFingerprints.get(fp)) });
         return;
       }
-      seenChorusFingerprints.add(fp);
+      seenChorusFingerprints.set(fp, sec.label);
     }
     sectionsToRender.push({ origIdx: idx, sec });
   });

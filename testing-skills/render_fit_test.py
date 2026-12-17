@@ -371,6 +371,51 @@ __FIXTURE_BOOT__
        longPages.every((p) => parseFloat(p.style.getPropertyValue("--sheet-font-size")) >= 10.5),
        `pages=${longPages.length} font=${longPages[0]?.style.getPropertyValue("--sheet-font-size")}`);
 
+    // 7d. A song with two different choruses that runs to two pages anyway writes the last
+    // chorus out in full: a repeat is shortened only to get a song onto one page.
+    const verse = (v) => `{start_of_verse: Verse ${v}}\n` +
+      Array.from({ length: 6 }, (_, l) => `[B]Lantern ${v} by the river [F#]line ${l + 1} the [E]boatman [B]sings`).join("\n") + "\n{end_of_verse}";
+    const chorus = (n, word) => `{start_of_chorus: Chorus ${n}}\n` +
+      Array.from({ length: 6 }, (_, l) => `[C#m]Looking out on the ${word} [F#]row ${l + 1} [E]who is [B]there`).join("\n") + "\n{end_of_chorus}";
+    // Several lengths, so at least one sits right at the edge of two pages, where shortening the
+    // last chorus would be the difference.
+    const chorusReport = [];
+    for (const extra of [0, 2, 4, 6]) {
+      doc.getElementById("open-import-btn").click();
+      await sleep(50);
+      const tail = Array.from({ length: 4 + extra }, (_, i) => verse(5 + i));
+      doc.getElementById("import-paste-text").value = `{title: Two Chorus Test ${extra}}\n{key: B}\n\n` +
+        [verse(1), verse(2), chorus(1, "harbor"), verse(3), verse(4), chorus(2, "meadow"), ...tail, "{chorus: Chorus 3}"].join("\n\n");
+      doc.getElementById("import-parse-free-btn").click();
+      await sleep(60);
+      doc.getElementById("song-editor-form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await sleep(200);
+      const pages = doc.querySelectorAll(".sheet-page").length;
+      const lastChorus = Array.from(doc.querySelectorAll(".sheet-page .song-section")).find((sec) => /Chorus 3/i.test(sec.querySelector(".section-label")?.textContent || ""));
+      const text = (lastChorus?.textContent || "").replace(/\s+/g, " ");
+      chorusReport.push({ verses: 8 + extra, pages, written: !!lastChorus && lastChorus.querySelectorAll(".lyric-line").length === 6 && /harbor/.test(text) && !/Repeat/.test(text) });
+    }
+    ok("A song with two different choruses that runs past one page writes its last chorus out in full",
+       chorusReport.every((r) => r.pages >= 2 && r.written), JSON.stringify(chorusReport));
+
+    // When a repeat is shortened, it names the chorus it repeats, and it can be written out again.
+    const fitMod = await import("/js/fit.js");
+    const scratch = doc.createElement("div");
+    const sectionHTML = (label, word) => `<section class="song-section is-chorus"><div class="section-label">${label}</div><div class="section-lines">` +
+      [1, 2].map((l) => `<div class="lyric-line">On the ${word} ${l}</div>`).join("") + `</div></section>`;
+    scratch.innerHTML = sectionHTML("Chorus 1", "harbor") + sectionHTML("Chorus 2", "meadow") + sectionHTML("Chorus 3", "harbor");
+    const shortened = fitMod.collapseRepeatedChoruses([scratch]);
+    const third = scratch.querySelectorAll(".section-lines")[2];
+    ok("A shortened chorus says which chorus comes back (Repeat Chorus 1)",
+       shortened && third.textContent === "Repeat Chorus 1" && scratch.querySelectorAll(".section-lines")[1].querySelectorAll(".lyric-line").length === 2,
+       third.textContent);
+    fitMod.collapseRepeatedChoruses([scratch], { undo: true });
+    ok("A shortened chorus can be written out again", third.querySelectorAll(".lyric-line").length === 2 && /harbor 2/.test(third.textContent), third.textContent);
+    const compact = (await import("/js/render.js")).renderSongBodyHTML({ key: "B", chordpro: "{title: X}\n{key: B}\n\n" +
+      [chorus(1, "harbor"), chorus(2, "meadow"), "{chorus: Chorus 3}"].join("\n\n") }, { compactChorus: true });
+    const compactText = compact.sectionsToRender.map((x) => JSON.stringify(x.sec.lines)).join(" ");
+    ok("Hide repeated choruses names the chorus too", /Repeat Chorus 1/.test(compactText), compactText.slice(-160));
+
     // 8. Test Vocal Key & Song Fit Analytics modal
     doc.getElementById("nav-analytics-btn").click();
     await sleep(60);

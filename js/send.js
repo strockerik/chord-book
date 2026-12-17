@@ -912,6 +912,8 @@ function fitPrintPages(doc, ladder, collapse, targetPt, minPt) {
         breaks.sort((a, c) => Math.abs(a - first) - Math.abs(c - first));
         breaks.slice(0, 4).forEach((b) => options.push([sections.slice(0, b), sections.slice(b)]));
       }
+      // A chorus shortened while trying fewer pages is written out again.
+      collapse(group, { undo: true });
       let buckets = options[0];
       group.forEach((page, i) => {
         page.classList.toggle("is-continued", i > 0);
@@ -952,7 +954,8 @@ function fitPrintPages(doc, ladder, collapse, targetPt, minPt) {
         },
         setLayout: (cols, wrap) => group.forEach((page, i) => layoutPage(page, buckets[i], cols, wrap)),
         fits: () => { sizeTabs(); return group.every(pageFits); },
-        collapseRepeats: () => collapse(group)
+        // Shorten a repeat only for the fewest pages, or as a last resort at the page limit.
+        collapseRepeats: count === minPages || count === maxPages ? () => collapse(group) : null
       });
       if (result.fits) break;
       }

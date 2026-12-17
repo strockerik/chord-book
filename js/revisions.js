@@ -3,6 +3,10 @@
 // in js/core.js (testing-skills/melody_test.py checks it). Add a line here with every release.
 
 export const REVISIONS = [
+  { version: "0.7.18", date: "2026-12-16", notes: [
+    "A song that runs past one page writes every chorus out in full, words and chords. A repeat is shortened only when that gets the song onto one page.",
+    "When a repeat is shortened, it says which chorus comes back (\u201cRepeat Chorus 1\u201d) in songs whose choruses are numbered."
+  ] },
   { version: "0.7.17", date: "2026-12-16", notes: [
     "My Keys opens on Rate songs: every song in one table, sortable by song, key, range, or Sweet spot. Tap the stars to rate each one.",
     "Tap a song in the table to pop up its chords over the list. Sing it, rate it, then tap → for the next song.",
