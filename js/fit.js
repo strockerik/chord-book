@@ -211,10 +211,14 @@ export const MAX_TAB_SHEET_PAGES = 8;
 /**
  * Finds the first layout that fits, in order of least change to how the sheet reads:
  * standard size -> two columns -> snugger spacing -> repeated choruses once -> wrapped lines -> slightly smaller text.
+ * Last resort before another page (the owner's choice, v0.7.19): three columns, only for a song
+ * whose lines are short (at most 1 in 10 too long for a third of the page, and never more than 4).
+ * It starts again at the standard size with every chorus written out, and shortens repeats or
+ * text only if it still needs to.
  * If none of that fits, it reports so and the song gets another page.
  * Also embedded in downloaded packets, so it must not reference anything outside itself.
  */
-export function fitLadder({ targetPt, minPt, columnChoices, setType, setLayout, fits, collapseRepeats }) {
+export function fitLadder({ targetPt, minPt, columnChoices, setType, setLayout, fits, collapseRepeats, restoreRepeats, countLongLines }) {
   const spacings = [
     { line: 1.22, row: 7, section: 18 },
     { line: 1.16, row: 5, section: 13 }
@@ -239,6 +243,29 @@ export function fitLadder({ targetPt, minPt, columnChoices, setType, setLayout, 
     found = tryAt(pt, [false, true]);
   }
   if (found) return found;
+
+  if (countLongLines && columnChoices.includes(1) && columnChoices.includes(2)) {
+    if (restoreRepeats) restoreRepeats();
+    setType(targetPt, spacings[0]);
+    setLayout(3, false);
+    const [long, total] = countLongLines();
+    if (total > 0 && long <= Math.min(4, Math.ceil(total * 0.1))) {
+      const tryThree = (pt) => {
+        for (const spacing of spacings) {
+          setType(pt, spacing);
+          setLayout(3, true);
+          if (fits()) return { pt, cols: 3, wrap: true, fits: true };
+        }
+        return null;
+      };
+      found = tryThree(targetPt);
+      if (!found && collapseRepeats && collapseRepeats()) found = tryThree(targetPt);
+      for (let pt = targetPt - 0.25; !found && pt >= minPt - 0.001; pt -= 0.25) found = tryThree(pt);
+      if (found) return found;
+    } else if (collapseRepeats) {
+      collapseRepeats();
+    }
+  }
 
   const lastCols = columnChoices[columnChoices.length - 1];
   setType(minPt, spacings[1]);
@@ -353,7 +380,8 @@ export function autoFitLetterPages(pageEls, { columnsPref = "auto", fontOffset =
   const setLayout = (cols, wrap) => {
     for (const p of pageEls) {
       p.style.setProperty("--sheet-cols", String(cols));
-      p.classList.toggle("is-two-col", cols === 2);
+      p.classList.toggle("is-two-col", cols >= 2);
+      p.classList.toggle("is-three-col", cols === 3);
       p.classList.toggle("is-wrap-lines", wrap);
     }
   };
@@ -392,7 +420,20 @@ export function autoFitLetterPages(pageEls, { columnsPref = "auto", fontOffset =
       setType,
       setLayout,
       fits: checkPagesFit,
-      collapseRepeats: canCollapse ? () => collapseRepeatedChoruses(pageEls) : null
+      collapseRepeats: canCollapse ? () => collapseRepeatedChoruses(pageEls) : null,
+      restoreRepeats: canCollapse ? () => collapseRepeatedChoruses(pageEls, { undo: true }) : null,
+      countLongLines: () => {
+        let long = 0;
+        let total = 0;
+        for (const p of pageEls) {
+          for (const ln of p.querySelectorAll(".sheet-sections-flow .lyric-line")) {
+            total++;
+            const last = ln.lastElementChild;
+            if (ln.scrollWidth > ln.clientWidth + 2 || (last && last.getBoundingClientRect().right > ln.getBoundingClientRect().right + 2)) long++;
+          }
+        }
+        return [long, total];
+      }
     });
     for (const p of pageEls) p.classList.toggle("is-ultra-compact", !result.fits);
     return result;

@@ -398,6 +398,39 @@ __FIXTURE_BOOT__
     ok("A song with two different choruses that runs past one page writes its last chorus out in full",
        chorusReport.every((r) => r.pages >= 2 && r.written), JSON.stringify(chorusReport));
 
+    // 7e. Last resort before another page: a song with short lines goes to three columns at the
+    // standard size, every chorus written out. A song with long lines never does.
+    const shortSong = (long) => {
+      const v = (n, end) => `{start_of_verse: Verse ${n}}\n` + [
+        "[D]Clap! Clap! Up the [G]staircase", "[Bm]Tick! Tick! On the [A]clock", "[D]Pop! Pop! [G]A lemonade",
+        "[Bm]Zoom! Zoom! rocket[A]ship", "A [Em]paper [G]kite", "An [Em]old ca[G]noe", `A [G]${end} [A]lane`
+      ].map((l) => long ? l + " and all the way back home again tonight" : l).join("\n") + "\n{end_of_verse}";
+      const pre = (n, w) => `{start_of_pre_chorus: Pre-Chorus ${n}}\nI just ${w}-[D]${w}-${w}\nYou [G]every day more\n[Bm]Where[A]ver we [D]roam\n{end_of_pre_chorus}`;
+      const ch = (w) => `{start_of_chorus: Chorus}\n${w} [D]over the [G]hill\nAnd [Bm]down by the [A]water\nThrough [D]meadows and [G]fields\nA[Bm]long [A]we [D]roam\n{end_of_chorus}`;
+      const riff = (label) => `{start_of_${label === "Intro" ? "intro" : "instrumental"}: ${label}}\n[D]   [G]   [Bm]   [A]\n[D]   [G]   [Bm]   [A]   [D]\n{end_of_${label === "Intro" ? "intro" : "instrumental"}}`;
+      return `{title: ${long ? "Long" : "Short"} Line Test}\n{key: D}\n\n` + [riff("Intro"), v(1, "\"wheee\" down the"), pre(1, "hum"), ch("So"), riff("Interlude"), v(2, "rocket down the"), pre(2, "spin"), "{chorus}",
+        "{start_of_bridge: Bridge}\n[G]You little sparrow, you're [Bm]flying up [A]high\n[G]Who sings like a bird when they [Bm]reach the blue [A]sky\nWho [Em]then turns into a [A]dragon\nWho [Em]lets out a... ROAR!\n{end_of_bridge}",
+        pre(3, "sing"), ch("Whoa,"), ch("Whoa")].join("\n\n");
+    };
+    const threeReport = {};
+    for (const long of [false, true]) {
+      doc.getElementById("open-import-btn").click();
+      await sleep(50);
+      doc.getElementById("import-paste-text").value = shortSong(long);
+      doc.getElementById("import-parse-free-btn").click();
+      await sleep(60);
+      doc.getElementById("song-editor-form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await sleep(260);
+      const pages = Array.from(doc.querySelectorAll(".sheet-page"));
+      threeReport[long ? "long" : "short"] = { pages: pages.length, cols: pages.map((p) => p.style.getPropertyValue("--sheet-cols")).join(),
+        pt: pages[0]?.style.getPropertyValue("--sheet-font-size"), fits: pages.every((p) => p.scrollHeight <= p.clientHeight + 1),
+        repeats: doc.querySelectorAll(".sheet-page .song-comment").length };
+    }
+    ok("A short-lined song that two columns can't fit goes to three columns on one page, full size, choruses written out",
+       threeReport.short.pages === 1 && threeReport.short.cols === "3" && threeReport.short.pt === "11.00pt" && threeReport.short.fits && threeReport.short.repeats === 0,
+       JSON.stringify(threeReport.short));
+    ok("A long-lined song never goes to three columns", threeReport.long.pages >= 2 && !threeReport.long.cols.includes("3"), JSON.stringify(threeReport.long));
+
     // When a repeat is shortened, it names the chorus it repeats, and it can be written out again.
     const fitMod = await import("/js/fit.js");
     const scratch = doc.createElement("div");

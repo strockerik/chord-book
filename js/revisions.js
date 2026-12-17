@@ -3,6 +3,9 @@
 // in js/core.js (testing-skills/melody_test.py checks it). Add a line here with every release.
 
 export const REVISIONS = [
+  { version: "0.7.19", date: "2026-12-16", notes: [
+    "A song with short lines that won\u2019t fit one page in two columns now tries three columns before adding a page, at full size with every chorus written out. Songs with long lines stay in two columns."
+  ] },
   { version: "0.7.18", date: "2026-12-16", notes: [
     "A song that runs past one page writes every chorus out in full, words and chords. A repeat is shortened only when that gets the song onto one page.",
     "When a repeat is shortened, it says which chorus comes back (\u201cRepeat Chorus 1\u201d) in songs whose choruses are numbered."

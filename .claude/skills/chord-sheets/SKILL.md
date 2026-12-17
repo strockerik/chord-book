@@ -160,6 +160,12 @@ change over the same chords re-anchors the melody.
 
 - The ladder, in order: 11pt → two columns → snug spacing → shorten repeats ("Repeat Chorus", "Repeat
   Verse") → wrap long lines → 10.5pt → another page. Before adding a page, try other page breaks.
+- Three columns is the last resort before another page (the owner's choice, v0.7.19), only for songs
+  whose lines are short: at most 1 in 10 lines too long for a third of the page, never more than 4.
+  It restarts at 11pt with every chorus written out (`restoreRepeats`), then shortens only if it must.
+  A 1-column or 2-column choice on the song turns it off. The Happy Song (47 lines, 12 sections) needed
+  ~1,180px per column in two columns against 860px; most of the gap was 12 section headings, not words.
+  The single-song HTML download is never page-fitted; only set-list packets and the on-screen sheet are.
 - A repeat may print as a reminder only to reach the fewest pages (one, for a 1-sheet song), or as a
   last resort at the page limit. A song running onto another page anyway writes every chorus out:
   Rubin and Cherise (two different choruses) showed "Repeat Chorus" on page 2 and nobody could tell

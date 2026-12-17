@@ -830,43 +830,52 @@ function fitPrintPages(doc, ladder, collapse, targetPt, minPt) {
 
     const layoutPage = (page, pageSections, cols, wrap) => {
       const flow = page.querySelector(".sections-flow");
-      page.classList.toggle("is-two-col", cols === 2);
+      page.classList.toggle("is-two-col", cols >= 2);
+      page.classList.toggle("is-three-col", cols === 3);
       page.classList.toggle("is-wrap-lines", wrap);
       flow.textContent = "";
       if (cols === 1 || pageSections.length < 2) {
         pageSections.forEach((section) => flow.appendChild(section));
         return;
       }
-      // Two balanced columns, except tab: it is for learning a part, so it always runs the full
-      // page width, and the sections before and after it get their own pair of columns.
+      // Balanced columns (two, or three for a short-lined song as a last resort), except tab: it
+      // is for learning a part, so it always runs the full page width, and the sections before and
+      // after it get their own set of columns.
       const twoColumns = (run) => {
         if (run.length < 2) {
           run.forEach((section) => flow.appendChild(section));
           return;
         }
+        const n = Math.min(cols, run.length);
         const grid = doc.createElement("div");
-        const left = doc.createElement("div");
-        const right = doc.createElement("div");
         grid.className = "two-col-grid";
-        left.className = "two-col-left";
-        right.className = "two-col-right";
-        grid.append(left, right);
+        if (n === 3) grid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
+        const columns = Array.from({ length: n }, (_, i) => {
+          const col = doc.createElement("div");
+          col.className = i === 0 ? "two-col-left" : "two-col-right";
+          grid.appendChild(col);
+          return col;
+        });
         flow.appendChild(grid);
-        run.forEach((section) => left.appendChild(section));
+        run.forEach((section) => columns[0].appendChild(section));
         const heights = run.map((section) => section.getBoundingClientRect().height);
-        const total = heights.reduce((sum, height) => sum + height, 0);
-        let running = 0;
-        let bestSplit = 1;
+        const sum = (a, b) => heights.slice(a, b).reduce((t, h) => t + h, 0);
+        // Where each column starts: the split whose tallest column is shortest.
+        let best = null;
         let bestTallest = Infinity;
-        for (let i = 0; i < run.length - 1; i++) {
-          running += heights[i];
-          const tallest = Math.max(running, total - running);
-          if (tallest < bestTallest) {
-            bestTallest = tallest;
-            bestSplit = i + 1;
+        for (let i = 1; i < run.length - (n - 2); i++) {
+          if (n === 2) {
+            const tallest = Math.max(sum(0, i), sum(i, run.length));
+            if (tallest < bestTallest) { bestTallest = tallest; best = [i]; }
+            continue;
+          }
+          for (let j = i + 1; j < run.length; j++) {
+            const tallest = Math.max(sum(0, i), sum(i, j), sum(j, run.length));
+            if (tallest < bestTallest) { bestTallest = tallest; best = [i, j]; }
           }
         }
-        run.slice(bestSplit).forEach((section) => right.appendChild(section));
+        const starts = [0, ...best, run.length];
+        for (let c = 1; c < n; c++) run.slice(starts[c], starts[c + 1]).forEach((section) => columns[c].appendChild(section));
       };
       let run = [];
       for (const section of pageSections) {
@@ -955,7 +964,20 @@ function fitPrintPages(doc, ladder, collapse, targetPt, minPt) {
         setLayout: (cols, wrap) => group.forEach((page, i) => layoutPage(page, buckets[i], cols, wrap)),
         fits: () => { sizeTabs(); return group.every(pageFits); },
         // Shorten a repeat only for the fewest pages, or as a last resort at the page limit.
-        collapseRepeats: count === minPages || count === maxPages ? () => collapse(group) : null
+        collapseRepeats: count === minPages || count === maxPages ? () => collapse(group) : null,
+        restoreRepeats: () => collapse(group, { undo: true }),
+        countLongLines: () => {
+          let long = 0;
+          let total = 0;
+          for (const page of group) {
+            for (const line of page.querySelectorAll(".sections-flow .lyric-line")) {
+              total++;
+              const last = line.lastElementChild;
+              if (line.scrollWidth > line.clientWidth + 2 || (last && last.getBoundingClientRect().right > line.getBoundingClientRect().right + 2)) long++;
+            }
+          }
+          return [long, total];
+        }
       });
       if (result.fits) break;
       }
